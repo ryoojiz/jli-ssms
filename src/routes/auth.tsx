@@ -4,7 +4,6 @@ import { useEffect, useState } from "react";
 
 import { useAuth } from "@/lib/auth-context";
 
-import welcomeDigitalSchool from "@/assets/welcome-digital-school.jpg";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -55,11 +54,11 @@ function HalamanAuth() {
     <div className="min-h-screen bg-background lg:grid lg:grid-cols-[1fr_minmax(0,32rem)]">
       <section className="relative hidden min-h-screen overflow-hidden bg-sidebar text-sidebar-foreground lg:flex">
         <img
-          src={welcomeDigitalSchool}
+          src={'/images/hero.png'}
           alt="Siswa SD belajar menggunakan teknologi digital bersama guru"
           width={1670}
           height={942}
-          className="absolute inset-0 size-full object-cover"
+          className="absolute inset-0 size-full object-cover object-right"
         />
         <div className="absolute inset-0 bg-sidebar/35" />
         <div className="absolute inset-0 bg-gradient-to-r from-sidebar/85 via-sidebar/50 to-sidebar/10" />
@@ -92,7 +91,7 @@ function HalamanAuth() {
               <img
                 src={"/images/JLI.png"}
                 alt="Logo JLI"
-                className="h-16 w-32 shrink-0 object-contain"
+                className="h-12 w-32 shrink-0 object-contain"
               />
             </div>
           </div>
