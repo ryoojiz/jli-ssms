@@ -11,7 +11,7 @@ import {
   Users,
   Wallet,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Bar,
   BarChart,
@@ -22,6 +22,7 @@ import {
   LineChart,
   Pie,
   PieChart,
+  ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -33,6 +34,7 @@ import { TabelData } from "@/components/data-table";
 import { StatCard } from "@/components/stat-card";
 import { Card } from "@/components/ui/card";
 import { getPusatSchoolDetail, getPusatSnapshot } from "@/lib/pusat.functions";
+import { rekomendasiPemerataan } from "@/lib/pusat-dashboard.utils";
 
 type Snapshot = Awaited<ReturnType<typeof getPusatSnapshot>>;
 type Detail = Awaited<ReturnType<typeof getPusatSchoolDetail>>;
@@ -45,16 +47,20 @@ const rupiah = (n: number) =>
     currency: "IDR",
     maximumFractionDigits: 0,
   }).format(n);
-const rasio = (siswa: number, guru: number) => (guru > 0 ? `${(siswa / guru).toFixed(1)}` : "—");
+const rasio = (siswa: number, guru: number) => {
+  if (guru <= 0) return "—";
+  const nilai = siswa / guru;
+  return Number.isInteger(nilai) ? String(nilai) : nilai.toFixed(1);
+};
 const WARNA_GRAFIK = [
-  "var(--color-primary)",
-  "var(--color-info)",
-  "var(--color-success)",
-  "var(--color-warning)",
-  "var(--color-destructive)",
+  "var(--color-chart-1)",
+  "var(--color-chart-2)",
+  "var(--color-chart-3)",
+  "var(--color-chart-4)",
+  "var(--color-chart-5)",
 ];
 
-function penggunaSnapshot() {
+function usePusatSnapshot() {
   const [data, setData] = useState<Snapshot | null>(null);
   const [galat, setGalat] = useState<string | null>(null);
   useEffect(() => {
@@ -72,7 +78,7 @@ function penggunaSnapshot() {
   return { data, galat };
 }
 
-function penggunaDetail(schoolId: string) {
+function usePusatDetail(schoolId: string) {
   const [data, setData] = useState<Detail | null>(null);
   const [galat, setGalat] = useState<string | null>(null);
   useEffect(() => {
@@ -93,6 +99,8 @@ function penggunaDetail(schoolId: string) {
 }
 
 function StatusData({ sekolah }: { sekolah: Sekolah }) {
+  if (sekolah.dataMode === "simulasi")
+    return <StatusPill nada="peringatan">Data simulasi</StatusPill>;
   return (
     <StatusPill nada={sekolah.adaData ? "baik" : "peringatan"}>
       {sekolah.adaData ? "Data tersedia" : "Belum ada data"}
@@ -268,25 +276,55 @@ function labelPersenSektor(props: unknown) {
 
 function GrafikKomposisiGuru({
   data,
+  dataPerJenjang,
   judul = "Komposisi guru",
 }: {
   data: Array<{ status: string; jumlah: number }>;
+  dataPerJenjang: Snapshot["perJenjang"];
   judul?: string;
 }) {
+  const [kelompok, setKelompok] = useState<"status" | "jenjang">("status");
+  const chartData =
+    kelompok === "status"
+      ? data
+      : dataPerJenjang.map((row) => ({ status: `Kelas ${row.tingkat}`, jumlah: row.guru }));
   return (
     <Card className="p-5">
-      <h2 className="text-sm font-semibold text-foreground">{judul}</h2>
-      <p className="mb-2 text-xs text-muted-foreground">
-        Berdasarkan status kepegawaian (PNS, PPPK, honorer, dan lainnya).
-      </p>
-      {data.length === 0 ? (
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="text-sm font-semibold text-foreground">{judul}</h2>
+          <p className="mb-2 text-xs text-muted-foreground">
+            {kelompok === "status"
+              ? "Jumlah guru menurut status kepegawaian."
+              : "Jumlah guru yang ditugaskan pada tiap jenjang."}
+          </p>
+        </div>
+        <div className="flex gap-1 rounded-md bg-muted p-1" aria-label="Kelompok komposisi guru">
+          {(["status", "jenjang"] as const).map((value) => (
+            <button
+              key={value}
+              type="button"
+              aria-pressed={kelompok === value}
+              onClick={() => setKelompok(value)}
+              className={`rounded px-2 py-1 text-[11px] font-medium ${
+                kelompok === value
+                  ? "bg-background text-foreground shadow-sm"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              {value === "status" ? "Status" : "Jenjang"}
+            </button>
+          ))}
+        </div>
+      </div>
+      {chartData.length === 0 || chartData.every((item) => item.jumlah === 0) ? (
         <p className="py-10 text-center text-xs text-muted-foreground">Belum ada data guru.</p>
       ) : (
         <div className="h-64">
           <ResponsiveContainer width="100%" height="100%">
             <PieChart>
               <Pie
-                data={data}
+                data={chartData}
                 dataKey="jumlah"
                 nameKey="status"
                 innerRadius={48}
@@ -295,7 +333,7 @@ function GrafikKomposisiGuru({
                 label={labelPersenSektor}
                 labelLine={false}
               >
-                {data.map((_, i) => (
+                {chartData.map((_, i) => (
                   <Cell key={i} fill={WARNA_GRAFIK[i % WARNA_GRAFIK.length]} />
                 ))}
               </Pie>
@@ -313,14 +351,16 @@ function GrafikKomposisiGuru({
 
 function GrafikSekolah({ sekolah }: { sekolah: Sekolah[] }) {
   const data = sekolah.map((s) => ({
-    nama: s.nama.replace(/^SD Negeri\s*/i, "").slice(0, 22),
+    nama: `${s.nama.replace(/^SD Negeri\s*/i, "").slice(0, 18)} · 1:${rasio(s.siswa, s.guru)}`,
     siswa: s.siswa,
     guru: s.guru,
   }));
   return (
     <Card className="p-5">
       <h2 className="text-sm font-semibold text-foreground">Siswa & guru per sekolah</h2>
-      <p className="mb-4 text-xs text-muted-foreground">Perbandingan cakupan setiap sekolah.</p>
+      <p className="mb-4 text-xs text-muted-foreground">
+        Rasio siswa:guru dicantumkan pada label tiap sekolah.
+      </p>
       <div className="h-72">
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={data}>
@@ -330,8 +370,9 @@ function GrafikSekolah({ sekolah }: { sekolah: Sekolah[] }) {
             <Tooltip
               contentStyle={{ borderRadius: 8, borderColor: "var(--color-border)", fontSize: 12 }}
             />
-            <Bar dataKey="siswa" name="Siswa" fill="var(--color-primary)" radius={[4, 4, 0, 0]} />
-            <Bar dataKey="guru" name="Guru" fill="var(--color-info)" radius={[4, 4, 0, 0]} />
+            <Legend wrapperStyle={{ fontSize: 11 }} />
+            <Bar dataKey="siswa" name="Siswa" fill="var(--color-chart-1)" radius={[4, 4, 0, 0]} />
+            <Bar dataKey="guru" name="Guru" fill="var(--color-chart-2)" radius={[4, 4, 0, 0]} />
           </BarChart>
         </ResponsiveContainer>
       </div>
@@ -339,38 +380,194 @@ function GrafikSekolah({ sekolah }: { sekolah: Sekolah[] }) {
   );
 }
 
-function GrafikTren({ tren }: { tren: Snapshot["tren"] }) {
-  if (tren.length === 0) return null;
+function GrafikJenjang({ data }: { data: Snapshot["perJenjang"] }) {
+  const totalMurid = data.reduce((jumlah, row) => jumlah + row.siswa, 0);
+  if (totalMurid === 0) return null;
   return (
     <Card className="p-5">
-      <h2 className="text-sm font-semibold text-foreground">Tren kehadiran & anggaran</h2>
+      <h2 className="text-sm font-semibold text-foreground">Siswa, guru & rombel per jenjang</h2>
       <p className="mb-4 text-xs text-muted-foreground">
-        Rata-rata kehadiran dan serapan dari data yang tersedia di sekolah.
+        Perbandingan jumlah murid dan guru; jumlah rombel tersedia pada tooltip.
       </p>
       <div className="h-72">
         <ResponsiveContainer width="100%" height="100%">
-          <LineChart data={tren}>
+          <BarChart data={data}>
             <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border)" />
-            <XAxis dataKey="periode" tick={{ fontSize: 11 }} />
-            <YAxis domain={[0, 100]} tick={{ fontSize: 11 }} />
-            <Tooltip />
-            <Line
-              type="monotone"
-              dataKey="kehadiran"
-              name="Kehadiran (%)"
-              stroke="var(--color-primary)"
-              strokeWidth={2}
+            <XAxis dataKey="tingkat" tickFormatter={(tingkat) => `Kelas ${tingkat}`} />
+            <YAxis tick={{ fontSize: 11 }} />
+            <Tooltip
+              labelFormatter={(tingkat) => `Kelas ${tingkat}`}
+              formatter={(value: number, name: string) => [bilangan(value), name]}
             />
-            <Line
-              type="monotone"
-              dataKey="serapan"
-              name="Serapan (%)"
-              stroke="var(--color-warning)"
-              strokeWidth={2}
-            />
-          </LineChart>
+            <Legend wrapperStyle={{ fontSize: 11 }} />
+            <Bar dataKey="siswa" name="Murid" fill="var(--color-chart-1)" radius={[4, 4, 0, 0]}>
+              {data.map((row) => (
+                <Cell
+                  key={row.tingkat}
+                  fill={
+                    row.kapasitas > 0 && row.siswa > row.kapasitas
+                      ? "var(--color-destructive)"
+                      : "var(--color-chart-1)"
+                  }
+                />
+              ))}
+            </Bar>
+            <Bar dataKey="guru" name="Guru" fill="var(--color-chart-2)" radius={[4, 4, 0, 0]} />
+            <Bar dataKey="rombel" name="Rombel" fill="var(--color-chart-3)" radius={[4, 4, 0, 0]} />
+          </BarChart>
         </ResponsiveContainer>
       </div>
+      <p className="mt-2 text-[11px] text-muted-foreground">
+        {data
+          .map((row) => {
+            const utilisasi = row.kapasitas ? Math.round((row.siswa / row.kapasitas) * 100) : 0;
+            const over = row.kapasitas > 0 && row.siswa > row.kapasitas;
+            return `K${row.tingkat}: ${row.rombel} rombel · ${utilisasi}%${over ? " (over)" : ""}`;
+          })
+          .join(" · ")}
+      </p>
+    </Card>
+  );
+}
+
+const TARGET_KEHADIRAN = 99;
+
+function GrafikKehadiran({ tren }: { tren: Snapshot["tren"] }) {
+  const data = tren.filter((row) => row.kehadiran !== null || row.kehadiranGuru !== null);
+  return (
+    <Card className="p-5">
+      <h2 className="text-sm font-semibold text-foreground">Kehadiran siswa & guru</h2>
+      <p className="mb-4 text-xs text-muted-foreground">
+        Rekap bulanan dari presensi siswa dan log kehadiran guru yang tersedia.
+      </p>
+      {data.length === 0 ? (
+        <p className="py-10 text-center text-xs text-muted-foreground">
+          Belum ada data tren kehadiran bulanan.
+        </p>
+      ) : (
+        <div className="h-72">
+          <ResponsiveContainer width="100%" height="100%">
+            <LineChart data={data}>
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border)" />
+              <XAxis dataKey="periode" tick={{ fontSize: 11 }} />
+              <YAxis domain={[85, 100]} tick={{ fontSize: 11 }} unit="%" />
+              <Tooltip
+                formatter={(value: number, name: string) => [`${value}%`, name]}
+                contentStyle={{ borderRadius: 8, borderColor: "var(--color-border)", fontSize: 12 }}
+              />
+              <Legend wrapperStyle={{ fontSize: 11 }} />
+              <ReferenceLine
+                y={TARGET_KEHADIRAN}
+                stroke="var(--color-chart-4)"
+                strokeDasharray="5 5"
+              />
+              <Line
+                type="monotone"
+                dataKey="kehadiran"
+                name="Kehadiran siswa"
+                stroke="var(--color-chart-1)"
+                strokeWidth={2.5}
+                connectNulls={false}
+                dot={{ r: 3 }}
+              />
+              <Line
+                type="monotone"
+                dataKey="kehadiranGuru"
+                name="Kehadiran guru"
+                stroke="var(--color-chart-2)"
+                strokeWidth={2.5}
+                connectNulls={false}
+                dot={{ r: 3 }}
+              />
+            </LineChart>
+          </ResponsiveContainer>
+        </div>
+      )}
+      <p className="mt-2 flex items-center gap-2 text-[11px] text-muted-foreground">
+        <span className="inline-block w-5 border-t-2 border-dashed border-[var(--color-chart-4)]" />
+        Target KPI kehadiran: {TARGET_KEHADIRAN}% (acuan tampilan, sesuaikan kebijakan daerah).
+      </p>
+    </Card>
+  );
+}
+
+function GrafikAnggaran({ tren }: { tren: Snapshot["tren"] }) {
+  const data = tren.filter((row) => row.serapan !== null);
+  return (
+    <Card className="p-5">
+      <h2 className="text-sm font-semibold text-foreground">Serapan anggaran bulanan</h2>
+      <p className="mb-4 text-xs text-muted-foreground">
+        Tren progres serapan bulanan dari KPI yang tercatat.
+      </p>
+      {data.length === 0 ? (
+        <p className="py-10 text-center text-xs text-muted-foreground">
+          Belum ada data tren anggaran bulanan.
+        </p>
+      ) : (
+        <div className="h-72">
+          <ResponsiveContainer width="100%" height="100%">
+            <LineChart data={data}>
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border)" />
+              <XAxis dataKey="periode" tick={{ fontSize: 11 }} />
+              <YAxis domain={[0, 100]} tick={{ fontSize: 11 }} unit="%" />
+              <Tooltip
+                formatter={(value: number) => [`${value}%`, "Serapan anggaran"]}
+                contentStyle={{ borderRadius: 8, borderColor: "var(--color-border)", fontSize: 12 }}
+              />
+              <Legend wrapperStyle={{ fontSize: 11 }} />
+              <Line
+                type="monotone"
+                dataKey="serapan"
+                name="Serapan anggaran"
+                stroke="var(--color-chart-3)"
+                strokeWidth={2.5}
+                dot={{ r: 3 }}
+              />
+            </LineChart>
+          </ResponsiveContainer>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function SorotanPemerataan({ sekolah }: { sekolah: Sekolah[] }) {
+  const rekomendasi = useMemo(() => rekomendasiPemerataan(sekolah), [sekolah]);
+  return (
+    <Card className="p-5">
+      <h2 className="text-sm font-semibold text-foreground">Pemerataan kapasitas sekolah</h2>
+      <p className="mb-4 text-xs text-muted-foreground">
+        Sekolah padat dipasangkan dengan sekolah berkapasitas tersedia terdekat berdasarkan
+        koordinat sekolah.
+      </p>
+      {rekomendasi.length === 0 ? (
+        <p className="text-xs text-muted-foreground">
+          Belum ada pasangan sekolah padat dan sekolah tujuan yang memiliki koordinat serta kursi
+          tersedia.
+        </p>
+      ) : (
+        <ul className="space-y-2">
+          {rekomendasi.map((item) => (
+            <li
+              key={item.sekolahAsal}
+              className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border p-3 text-xs"
+            >
+              <span>
+                <strong>{item.sekolahAsal}</strong> · {bilangan(item.siswaDiAtasKapasitas)} murid di
+                atas kapasitas
+              </span>
+              <span className="text-muted-foreground">
+                Tujuan potensial: {item.sekolahTujuan} · {bilangan(item.muridDapatDialihkan)} murid
+                · {bilangan(item.kursiTersedia)} kursi tersedia · {item.jarakKm} km
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="mt-3 text-[11px] text-muted-foreground">
+        Rekomendasi jarak bukan penetapan pemindahan murid; verifikasi domisili dan kebijakan
+        penerimaan tetap diperlukan.
+      </p>
     </Card>
   );
 }
@@ -444,7 +641,7 @@ function Kosong({ pesan }: { pesan: string }) {
 
 /** Landing page eksekutif untuk akun pusat. */
 export function BerandaPusat() {
-  const { data, galat } = penggunaSnapshot();
+  const { data, galat } = usePusatSnapshot();
   return (
     <AppShell>
       <PageHeader
@@ -463,6 +660,15 @@ export function BerandaPusat() {
       {!data && !galat ? <Muat /> : null}
       {data ? (
         <div className="space-y-6">
+          {data.sekolah.some((s) => s.dataMode === "simulasi") ? (
+            <div
+              role="status"
+              className="rounded-md border border-warning/40 bg-warning/10 px-4 py-3 text-xs text-foreground"
+            >
+              Dashboard memuat sekolah dengan data simulasi. Data tersebut ditandai pada tabel dan
+              tidak boleh dipakai sebagai laporan operasional resmi.
+            </div>
+          ) : null}
           <KartuRingkas
             total={data.total}
             jumlahSekolah={data.sekolah.length}
@@ -471,9 +677,12 @@ export function BerandaPusat() {
           <SorotanPengawasan sekolah={data.sekolah} />
           <div className="grid gap-4 lg:grid-cols-2">
             <GrafikSekolah sekolah={data.sekolah} />
-            <GrafikKomposisiGuru data={data.komposisiGuru} />
+            <GrafikKomposisiGuru data={data.komposisiGuru} dataPerJenjang={data.perJenjang} />
+            <GrafikJenjang data={data.perJenjang} />
+            <GrafikKehadiran tren={data.tren} />
+            <GrafikAnggaran tren={data.tren} />
           </div>
-          <GrafikTren tren={data.tren} />
+          <SorotanPemerataan sekolah={data.sekolah} />
           <TabelSekolah sekolah={data.sekolah} />
         </div>
       ) : null}
@@ -483,7 +692,7 @@ export function BerandaPusat() {
 
 /** Halaman dashboard pusat (rute /pusat). */
 export function DashboardPusat() {
-  const { data, galat } = penggunaSnapshot();
+  const { data, galat } = usePusatSnapshot();
   return (
     <AppShell>
       <PageHeader
@@ -494,6 +703,15 @@ export function DashboardPusat() {
       {!data && !galat ? <Muat /> : null}
       {data ? (
         <div className="space-y-6">
+          {data.sekolah.some((s) => s.dataMode === "simulasi") ? (
+            <div
+              role="status"
+              className="rounded-md border border-warning/40 bg-warning/10 px-4 py-3 text-xs text-foreground"
+            >
+              Dashboard memuat sekolah dengan data simulasi. Data tersebut ditandai pada tabel dan
+              tidak boleh dipakai sebagai laporan operasional resmi.
+            </div>
+          ) : null}
           <p className="text-xs text-muted-foreground">
             Data diambil{" "}
             {new Date(data.dibuatPada).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB.
@@ -507,9 +725,12 @@ export function DashboardPusat() {
           <SorotanPengawasan sekolah={data.sekolah} />
           <div className="grid gap-4 lg:grid-cols-2">
             <GrafikSekolah sekolah={data.sekolah} />
-            <GrafikKomposisiGuru data={data.komposisiGuru} />
+            <GrafikKomposisiGuru data={data.komposisiGuru} dataPerJenjang={data.perJenjang} />
+            <GrafikJenjang data={data.perJenjang} />
+            <GrafikKehadiran tren={data.tren} />
+            <GrafikAnggaran tren={data.tren} />
           </div>
-          <GrafikTren tren={data.tren} />
+          <SorotanPemerataan sekolah={data.sekolah} />
           <TabelSekolah sekolah={data.sekolah} />
         </div>
       ) : null}
@@ -519,7 +740,7 @@ export function DashboardPusat() {
 
 /** Drilldown satu sekolah (rute /pusat/$schoolId). */
 export function DetailSekolahPusat({ schoolId }: { schoolId: string }) {
-  const { data, galat } = penggunaDetail(schoolId);
+  const { data, galat } = usePusatDetail(schoolId);
   return (
     <AppShell>
       <PageHeader
@@ -555,6 +776,14 @@ export function DetailSekolahPusat({ schoolId }: { schoolId: string }) {
               </div>
             </div>
           </Card>
+          {data.sekolah.dataMode === "simulasi" ? (
+            <div
+              role="status"
+              className="rounded-md border border-warning/40 bg-warning/10 px-4 py-3 text-xs text-foreground"
+            >
+              Data sekolah ini sintetis untuk presentasi dan bukan catatan operasional resmi.
+            </div>
+          ) : null}
 
           <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <StatCard
@@ -660,6 +889,18 @@ export function DetailSekolahPusat({ schoolId }: { schoolId: string }) {
             </Card>
           </div>
 
+          <TabelData
+            judul="Rekap kehadiran harian per kelas"
+            deskripsi="Kehadiran dihitung dari siswa hadir dan terlambat pada setiap kelas."
+            data={data.kehadiranPerKelas}
+            kolom={[
+              { judul: "Tanggal", render: (h) => h.tanggal },
+              { judul: "Kelas", render: (h) => h.kelas },
+              { judul: "Catatan", kanan: true, render: (h) => bilangan(h.total) },
+              { judul: "Hadir", kanan: true, render: (h) => `${h.persen}%` },
+            ]}
+          />
+
           <div className="grid gap-4 lg:grid-cols-2">
             <Card className="overflow-hidden p-0">
               <div className="border-b border-border px-5 py-4">
@@ -679,6 +920,11 @@ export function DetailSekolahPusat({ schoolId }: { schoolId: string }) {
                   kolom={[
                     { judul: "Tanggal", render: (h) => h.tanggal },
                     { judul: "Guru masuk", kanan: true, render: (h) => bilangan(h.hadir) },
+                    {
+                      judul: "Cakupan",
+                      kanan: true,
+                      render: (h) => `${h.hadir}/${h.total} · ${h.persen}%`,
+                    },
                   ]}
                 />
               )}
@@ -697,7 +943,11 @@ export function DetailSekolahPusat({ schoolId }: { schoolId: string }) {
           </div>
 
           <div className="grid gap-4 lg:grid-cols-2">
-            <GrafikKomposisiGuru data={data.komposisiGuru} judul="Komposisi guru sekolah ini" />
+            <GrafikKomposisiGuru
+              data={data.komposisiGuru}
+              dataPerJenjang={data.perJenjang}
+              judul="Komposisi guru sekolah ini"
+            />
             <TabelData
               judul="Perangkat tercatat"
               deskripsi="Status perangkat smart school."
@@ -712,6 +962,12 @@ export function DetailSekolahPusat({ schoolId }: { schoolId: string }) {
               ]}
             />
           </div>
+
+          <div className="grid gap-4 lg:grid-cols-2">
+            <GrafikJenjang data={data.perJenjang} />
+            <GrafikKehadiran tren={data.tren} />
+          </div>
+          <GrafikAnggaran tren={data.tren} />
 
           <TabelData
             judul="Aktivitas audit terbaru"

@@ -14,8 +14,10 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
+  Legend,
   Line,
   LineChart,
+  ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -28,7 +30,6 @@ import { IntegrasiSistem } from "@/components/integrasi-sistem";
 import { BerandaPusat } from "@/components/pusat-dashboard";
 import { PriorityUsageDashboard } from "@/components/priority-usage-dashboard";
 import { Card } from "@/components/ui/card";
-import { Progress } from "@/components/ui/progress";
 import { useAuth } from "@/lib/auth-context";
 import {
   announcementVisible,
@@ -37,11 +38,9 @@ import {
   type AnnouncementTarget,
 } from "@/lib/workflow-store";
 import {
-  ANGGARAN,
   DISTRIBUSI_NILAI,
-  INSIDEN,
-  PERANGKAT,
   TREN_KEHADIRAN,
+  TREN_KPI,
   NILAI,
   PRESENSI_HARI_INI,
   SISWA,
@@ -74,7 +73,6 @@ export const Route = createFileRoute("/")({
 
 function CommandCenter() {
   const { sesi } = useAuth();
-  const workflow = useDemoWorkflow();
   if (sesi?.peran === "pusat") return <BerandaPusat />;
   if (sesi?.peran === "walimurid") return <BerandaWaliMurid />;
 
@@ -109,7 +107,7 @@ function CommandCenter() {
         <StatCard
           label="Siswa & guru aktif"
           nilai={r.totalSiswa}
-          keterangan={`${r.totalGuru} guru · ${r.totalKelas} rombel`}
+          keterangan={`${r.totalGuru} guru · ${r.totalKelas} rombel · rasio ${rasio.teks}`}
           aksen="info"
           icon={Users}
         />
@@ -163,70 +161,12 @@ function CommandCenter() {
         />
       </section>
 
-      <section className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Card className="p-5 sm:col-span-2 lg:col-span-2">
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <h2 className="text-sm font-semibold text-foreground">Rasio guru vs siswa</h2>
-              <p className="mt-1 text-xs text-muted-foreground">
-                {rasio.totalGuru} guru mengampu {rasio.totalSiswa} siswa aktif.
-              </p>
-              <div className="mt-4 flex items-baseline gap-2">
-                <span className="text-3xl font-bold text-foreground">{rasio.teks}</span>
-                <StatusPill nada={rasio.dibulatkan <= 20 ? "success" : "warning"}>
-                  {rasio.rekomendasi}
-                </StatusPill>
-              </div>
-              <p className="mt-3 text-xs text-muted-foreground">
-                Standar ideal Kemendikbud: 1 guru untuk maksimal 20 siswa.
-              </p>
-            </div>
-            <div className="rounded-full bg-primary/10 p-3">
-              <GraduationCap className="h-6 w-6 text-primary" />
-            </div>
-          </div>
-        </Card>
-
+      <section className="mt-6 grid gap-4 lg:grid-cols-2">
         <Card className="p-5">
-          <h2 className="text-sm font-semibold text-foreground">Komposisi guru</h2>
-          <ul className="mt-4 space-y-3">
-            <li className="flex items-center justify-between gap-3 text-xs">
-              <span className="text-muted-foreground">PNS</span>
-              <span className="font-semibold text-foreground">{rasio.guruPns}</span>
-            </li>
-            <li className="flex items-center justify-between gap-3 text-xs">
-              <span className="text-muted-foreground">PPPK</span>
-              <span className="font-semibold text-foreground">{rasio.guruPppk}</span>
-            </li>
-            <li className="flex items-center justify-between gap-3 text-xs">
-              <span className="text-muted-foreground">Honorer</span>
-              <span className="font-semibold text-foreground">{rasio.guruHonorer}</span>
-            </li>
-          </ul>
-          <Link
-            to="/akademik"
-            className="mt-5 inline-block text-xs font-semibold text-primary hover:underline"
-          >
-            Lihat data guru →
-          </Link>
-        </Card>
-
-        <Card className="p-5">
-          <h2 className="text-sm font-semibold text-foreground">Beban rata-rata</h2>
-          <p className="mt-1 text-xs text-muted-foreground">Siswa per guru saat ini.</p>
-          <div className="mt-4 text-3xl font-bold text-foreground">{rasio.dibulatkan}</div>
-          <p className="mt-3 text-xs text-muted-foreground">
-            {rasio.dibulatkan <= 20
-              ? "Rasio masih dalam batas kenyamanan pembelajaran."
-              : "Pertimbangkan penambahan tenaga pengajar."}
+          <h2 className="text-sm font-semibold text-foreground">Kehadiran siswa mingguan</h2>
+          <p className="mb-4 text-xs text-muted-foreground">
+            Persentase hadir siswa dibandingkan target KPI 99%.
           </p>
-        </Card>
-      </section>
-
-      <section className="mt-6 grid gap-4 lg:grid-cols-3">
-        <Card className="p-5 lg:col-span-2">
-          <h2 className="text-sm font-semibold text-foreground">Tren kehadiran mingguan</h2>
-          <p className="mb-4 text-xs text-muted-foreground">Persentase kehadiran seluruh rombel.</p>
           <div className="h-64">
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={TREN_KEHADIRAN}>
@@ -240,25 +180,33 @@ function CommandCenter() {
                   domain={[85, 100]}
                   tick={{ fontSize: 12 }}
                   stroke="var(--color-muted-foreground)"
+                  unit="%"
                 />
                 <Tooltip
-                  formatter={(v: number) => [`${v}%`, "Kehadiran"]}
+                  formatter={(v: number) => [`${v}%`, "Kehadiran siswa"]}
                   contentStyle={{
                     borderRadius: 8,
                     borderColor: "var(--color-border)",
                     fontSize: 12,
                   }}
                 />
+                <Legend wrapperStyle={{ fontSize: 11 }} />
+                <ReferenceLine y={99} stroke="var(--color-chart-4)" strokeDasharray="5 5" />
                 <Line
                   type="monotone"
                   dataKey="persen"
-                  stroke="var(--color-primary)"
+                  name="Kehadiran siswa"
+                  stroke="var(--color-chart-1)"
                   strokeWidth={2.5}
                   dot={{ r: 4, fill: "var(--color-primary)" }}
                 />
               </LineChart>
             </ResponsiveContainer>
           </div>
+          <p className="mt-2 flex items-center gap-2 text-[11px] text-muted-foreground">
+            <span className="inline-block w-5 border-t-2 border-dashed border-[var(--color-chart-4)]" />
+            Target KPI kehadiran: 99%.
+          </p>
         </Card>
 
         <Card className="p-5">
@@ -284,102 +232,47 @@ function CommandCenter() {
                     fontSize: 12,
                   }}
                 />
-                <Bar dataKey="jumlah" fill="var(--color-primary)" radius={[4, 4, 0, 0]} />
+                <Legend wrapperStyle={{ fontSize: 11 }} />
+                <Bar
+                  dataKey="jumlah"
+                  name="Jumlah nilai"
+                  fill="var(--color-chart-2)"
+                  radius={[4, 4, 0, 0]}
+                />
               </BarChart>
             </ResponsiveContainer>
           </div>
         </Card>
-      </section>
-
-      <section className="mt-4 grid gap-4 lg:grid-cols-3">
         <Card className="p-5">
-          <h2 className="text-sm font-semibold text-foreground">Serapan anggaran per program</h2>
-          <ul className="mt-4 space-y-4">
-            {ANGGARAN.map((a) => {
-              const persen = Math.round((a.realisasi / a.pagu) * 100);
-              return (
-                <li key={a.id}>
-                  <div className="flex items-baseline justify-between gap-3 text-xs">
-                    <span className="font-medium text-foreground">{a.program}</span>
-                    <span className="tabular-nums text-muted-foreground">{persen}%</span>
-                  </div>
-                  <Progress value={persen} className="mt-1.5 h-2" />
-                </li>
-              );
-            })}
-          </ul>
-          <Link
-            to="/keuangan"
-            className="mt-5 inline-block text-xs font-semibold text-primary hover:underline"
-          >
-            Lihat modul Keuangan →
-          </Link>
-        </Card>
-
-        <Card className="p-5">
-          <h2 className="text-sm font-semibold text-foreground">Insiden keamanan terbaru</h2>
-          <ul className="mt-4 space-y-3">
-            {INSIDEN.map((i) => (
-              <li key={i.id} className="rounded-md border border-border p-3">
-                <div className="flex items-start justify-between gap-2">
-                  <p className="text-sm font-medium text-foreground">{i.jenis}</p>
-                  <StatusPill nada={nadaStatus(i.status)}>{i.status}</StatusPill>
-                </div>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {i.lokasi} · {i.sumber} · {i.waktu}
-                </p>
-              </li>
-            ))}
-          </ul>
-          <Link
-            to="/keamanan"
-            className="mt-5 inline-block text-xs font-semibold text-primary hover:underline"
-          >
-            Lihat Smart Security →
-          </Link>
-        </Card>
-
-        <Card className="p-5">
-          <h2 className="text-sm font-semibold text-foreground">Pratinjau kanal notifikasi</h2>
-          <ul className="mt-4 space-y-3">
-            {workflow.outbound.map((n) => (
-              <li key={n.id} className="rounded-md border border-border p-3">
-                <div className="flex items-start justify-between gap-2">
-                  <p className="text-sm font-medium text-foreground">{n.penerima}</p>
-                  <StatusPill nada={nadaStatus(n.status)}>{n.status}</StatusPill>
-                </div>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {n.kanal} · {n.waktu} — {n.isi}
-                </p>
-              </li>
-            ))}
-          </ul>
-          <Link
-            to="/komunikasi"
-            className="mt-5 inline-block text-xs font-semibold text-primary hover:underline"
-          >
-            Lihat modul Komunikasi →
-          </Link>
-        </Card>
-      </section>
-
-      <section className="mt-4">
-        <Card className="p-5">
-          <h2 className="text-sm font-semibold text-foreground">
-            Status perangkat & infrastruktur
-          </h2>
-          <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            {PERANGKAT.map((d) => (
-              <div key={d.id} className="rounded-md border border-border p-3">
-                <div className="flex items-start justify-between gap-2">
-                  <p className="text-sm font-medium text-foreground">{d.nama}</p>
-                  <StatusPill nada={nadaStatus(d.status)}>{d.status}</StatusPill>
-                </div>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {d.tipe} · {d.lokasi} · {d.terakhir}
-                </p>
-              </div>
-            ))}
+          <h2 className="text-sm font-semibold text-foreground">Serapan anggaran bulanan</h2>
+          <p className="mb-4 text-xs text-muted-foreground">
+            Progres bulanan serapan anggaran sekolah.
+          </p>
+          <div className="h-64">
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={TREN_KPI}>
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border)" />
+                <XAxis dataKey="periode" tick={{ fontSize: 12 }} />
+                <YAxis domain={[0, 100]} tick={{ fontSize: 12 }} unit="%" />
+                <Tooltip
+                  formatter={(value: number) => [`${value}%`, "Serapan anggaran"]}
+                  contentStyle={{
+                    borderRadius: 8,
+                    borderColor: "var(--color-border)",
+                    fontSize: 12,
+                  }}
+                />
+                <Legend wrapperStyle={{ fontSize: 11 }} />
+                <Line
+                  type="monotone"
+                  dataKey="serapan"
+                  name="Serapan anggaran"
+                  stroke="var(--color-chart-3)"
+                  strokeWidth={2.5}
+                  dot={{ r: 4, fill: "var(--color-chart-3)" }}
+                />
+              </LineChart>
+            </ResponsiveContainer>
           </div>
         </Card>
       </section>

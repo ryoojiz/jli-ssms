@@ -20,6 +20,14 @@ $env:ACCOUNT_PASSWORD = 'ganti-dengan-sandi-panjang-unik'
 npm run db:bootstrap-account
 ```
 
+Seed operasional standar hanya mengisi dataset Kebagusan. Untuk membuat data presentasi sintetis di Manggarai dan lima sekolah contoh, jalankan perintah terpisah berikut setelah migrasi. Perintah ini menolak sekolah target yang sudah memiliki data operasional, memberi label `simulasi`, dan tidak mengubah data Kebagusan.
+
+```sh
+CONFIRM_SYNTHETIC_SEED=yes npm run db:seed-demo
+```
+
+Set `CONFIRM_SYNTHETIC_SEED=yes` hanya pada database yang memang akan dipakai untuk demo. Data sintetis terdiri dari 100 murid per sekolah, dua rombel per jenjang, guru simulasi, presensi harian, log kehadiran guru, serta tren bulanan. Jangan gunakan nilai simulasi sebagai laporan resmi.
+
 Untuk akun yang sama di sekolah lain, jalankan lagi dengan `SCHOOL_ID` yang lain. Sandi lama dipertahankan; set `ACCOUNT_ROTATE_PASSWORD=yes` hanya ketika hendak mengganti sandi dan membatalkan semua sesi aktif akun itu. Untuk wali kelas isi juga `TEACHER_ID` dan `CLASS_ID`; untuk guru isi `TEACHER_ID`; untuk wali murid atau siswa isi `STUDENT_ID`. Bootstrap memvalidasi ID terhadap sekolah terkait. Akun wali murid mendapat tautan ke siswa tersebut.
 
 Sekolah baru tanpa data operasional dapat didaftarkan dengan `SCHOOL_ID`, `SCHOOL_NAME`, dan opsional `SCHOOL_NPSN`, kemudian `npm run db:register-school`. Setelah itu impor data sekolah dan bootstrap akun melalui sekolah tersebut; modul tidak memerlukan cabang kode per sekolah.

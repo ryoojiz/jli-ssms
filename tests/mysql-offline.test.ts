@@ -150,5 +150,11 @@ test("MySQL migrations are versioned apart from PostgreSQL and cover school-scop
     "assignment_submissions",
   ])
     assert.match(sql, new RegExp(`CREATE TABLE IF NOT EXISTS ${table}\\b`));
+  assert.match(sql, /grade INT NOT NULL/);
+  assert.match(sql, /capacity INT/);
+  assert.match(sql, /employment_status VARCHAR/);
+  assert.match(sql, /address VARCHAR\(500\)/);
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS attendance_records/);
+  assert.match(sql, /ADD COLUMN data_mode VARCHAR\(20\) NOT NULL DEFAULT 'operasional'/);
   assert.doesNotMatch(sql, /CREATE DATABASE|DROP TABLE|TRUNCATE TABLE/i);
 });
