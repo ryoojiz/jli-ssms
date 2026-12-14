@@ -133,7 +133,7 @@ function HalamanSelamatDatang() {
       <main className="mx-auto max-w-[1200px] px-4 md:px-8">
         <section className="relative overflow-hidden rounded-lg border border-border bg-card py-12 md:py-16 lg:py-20">
           <img
-            src="/images/hero.png"
+            src="/images/welcome-digital-school.jpg"
             alt=""
             aria-hidden="true"
             decoding="async"
@@ -143,7 +143,7 @@ function HalamanSelamatDatang() {
             }}
           />
           <div
-            className="pointer-events-none absolute inset-0 bg-gradient-to-r from-card from-10% via-card/90 via-70% to-card/20 lg:from-30% lg:via-60% lg:to-card/0"
+            className="pointer-events-none absolute inset-0 bg-gradient-to-r from-card from-5% via-card/90 via-30% to-card/20 lg:from-10% lg:via-40% lg:to-card/0"
             aria-hidden="true"
           />
           <div className="relative px-6 md:px-10">

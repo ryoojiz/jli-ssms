@@ -2,10 +2,19 @@
  * Data gabungan lintas sekolah untuk akun pusat. Semua query berjalan di server
  * dan hanya diizinkan untuk peran `pusat` (baca saja).
  *
- * Fokus metrik tingkat tinggi: cakupan, kontinuitas kehadiran siswa/guru,
- * kecukupan kapasitas, rasio guru, komposisi guru, serapan anggaran,
- * dan kesiapan perangkat. Metrik operasional sempit (nilai, insiden, status KPI)
- * sengaja tidak ditampilkan di level pimpinan daerah.
+ * Fokus metrik tingkat tinggi: cakupan, kapasitas kursi per rombel,
+ * rasio siswa–guru, kontinuitas kehadiran, dan serapan anggaran (pagu vs realisasi).
+ *
+ * Sumber data:
+ * - Kapasitas kursi  : `classes.capacity` per rombel. Bila sekolah belum mengisi
+ *                      kolom tersebut, dipakai asumsi KAPASITAS_PER_ROMBEL dan
+ *                      jumlah rombel tanpa kapasitas ikut dilaporkan agar tidak
+ *                      terbaca sebagai data riil.
+ * - Rasio siswa–guru : COUNT(students) dibanding COUNT(teachers), dibulatkan ke atas.
+ * - Serapan anggaran : `budget_lines.budget` (pagu) dan `budget_lines.realized`.
+ *
+ * Metrik operasional sempit (nilai, insiden, status KPI, perangkat) sengaja tidak
+ * ditampilkan di level pimpinan daerah.
  */
 import { createServerFn } from "@tanstack/react-start";
 import type { RowDataPacket } from "mysql2";
@@ -16,6 +25,8 @@ type Metrik = {
   guru: number;
   rombel: number;
   kapasitas: number;
+  rombelTanpaKapasitas: number;
+  kelasPenuh: number;
   utilisasi: number;
   buku: number;
   kehadiran: number;
@@ -23,6 +34,7 @@ type Metrik = {
   pagu: number;
   realisasi: number;
   serapan: number;
+  laporAnggaran: boolean;
   perangkat: number;
   perangkatOnline: number;
   kunjunganUks: number;
@@ -36,12 +48,17 @@ const angka = (value: unknown) => Number(value ?? 0);
 const persen = (bagian: number, total: number) =>
   total > 0 ? Math.round((bagian / total) * 1000) / 10 : 0;
 
+/** Rasio siswa dibanding guru, selalu dibulatkan ke atas. */
+const rasioBulat = (siswa: number, guru: number) => (guru > 0 ? Math.ceil(siswa / guru) : 0);
+
 function metrikKosong(): Metrik {
   return {
     siswa: 0,
     guru: 0,
     rombel: 0,
     kapasitas: 0,
+    rombelTanpaKapasitas: 0,
+    kelasPenuh: 0,
     utilisasi: 0,
     buku: 0,
     kehadiran: 0,
@@ -49,6 +66,7 @@ function metrikKosong(): Metrik {
     pagu: 0,
     realisasi: 0,
     serapan: 0,
+    laporAnggaran: false,
     perangkat: 0,
     perangkatOnline: 0,
     kunjunganUks: 0,
@@ -60,33 +78,58 @@ type PoolLike = {
   execute<T extends RowDataPacket[]>(sql: string, params?: unknown[]): Promise<[T, unknown]>;
 };
 
+/** Agregat per rombel: kapasitas, rombel tanpa kapasitas, dan rombel penuh. */
+const QUERY_KELAS = `
+  SELECT c.school_id,
+    COUNT(*) rombel,
+    SUM(COALESCE(c.capacity,${KAPASITAS_PER_ROMBEL})) kapasitas,
+    SUM(c.capacity IS NULL) tanpa_kapasitas,
+    SUM(COALESCE(t.n,0)) siswa_kelas,
+    SUM(COALESCE(t.n,0) > COALESCE(c.capacity,${KAPASITAS_PER_ROMBEL})) penuh
+  FROM classes c
+  LEFT JOIN (
+    SELECT school_id,class_id,COUNT(*) n FROM students GROUP BY school_id,class_id
+  ) t ON t.school_id=c.school_id AND t.class_id=c.id`;
+
 /** Mengambil agregat per sekolah; schoolId mengunci hasil ke satu sekolah. */
 async function kumpulkanMetrik(db: PoolLike, schoolId?: string) {
-  const read = async (selectFrom: string, groupBy: string): Promise<RowDataPacket[]> => {
+  const params = schoolId ? [schoolId] : [];
+  const read = async (selectFrom: string, filterOn: string, groupBy: string) => {
     const query = schoolId
-      ? `${selectFrom} WHERE school_id=? ${groupBy}`
+      ? `${selectFrom} WHERE ${filterOn}=? ${groupBy}`
       : `${selectFrom} ${groupBy}`;
-    const [rows] = await db.execute<RowDataPacket[]>(query, schoolId ? [schoolId] : []);
+    const [rows] = await db.execute<RowDataPacket[]>(query, params);
     return rows;
   };
   const GROUP = "GROUP BY school_id";
-  const [siswa, guru, rombel, buku, perangkat, uks, absen, dana, audit] = await Promise.all([
-    read("SELECT school_id,COUNT(*) n FROM students", GROUP),
-    read("SELECT school_id,COUNT(*) n FROM teachers", GROUP),
+  const [siswa, guru, kelas, buku, perangkat, uks, absen, dana, audit] = await Promise.all([
+    read("SELECT school_id,COUNT(*) n FROM students", "school_id", GROUP),
+    read("SELECT school_id,COUNT(*) n FROM teachers", "school_id", GROUP),
+    schoolId
+      ? db
+          .execute<RowDataPacket[]>(`${QUERY_KELAS} WHERE c.school_id=? GROUP BY c.school_id`, [
+            schoolId,
+          ])
+          .then(([rows]) => rows)
+      : db.execute<RowDataPacket[]>(`${QUERY_KELAS} GROUP BY c.school_id`).then(([rows]) => rows),
+    read("SELECT school_id,COUNT(*) n FROM books", "school_id", GROUP),
     read(
-      `SELECT school_id,COUNT(*) n,SUM(COALESCE(capacity,${KAPASITAS_PER_ROMBEL})) kapasitas
-       FROM classes`,
+      "SELECT school_id,COUNT(*) n,SUM(status='Online') online FROM devices",
+      "school_id",
       GROUP,
     ),
-    read("SELECT school_id,COUNT(*) n FROM books", GROUP),
-    read("SELECT school_id,COUNT(*) n,SUM(status='Online') online FROM devices", GROUP),
-    read("SELECT school_id,COUNT(*) n FROM health_visits", GROUP),
+    read("SELECT school_id,COUNT(*) n FROM health_visits", "school_id", GROUP),
     read(
       "SELECT school_id,COUNT(*) n,SUM(status IN ('Hadir','Terlambat')) hadir FROM attendance_records",
+      "school_id",
       GROUP,
     ),
-    read("SELECT school_id,SUM(budget) pagu,SUM(realized) realisasi FROM budget_lines", GROUP),
-    read("SELECT school_id,COUNT(*) n FROM audit_events", GROUP),
+    read(
+      "SELECT school_id,SUM(budget) pagu,SUM(realized) realisasi FROM budget_lines",
+      "school_id",
+      GROUP,
+    ),
+    read("SELECT school_id,COUNT(*) n FROM audit_events", "school_id", GROUP),
   ]);
   const peta = new Map<string, Metrik>();
   const isi = (rows: RowDataPacket[], assign: (m: Metrik, row: RowDataPacket) => void) => {
@@ -99,9 +142,11 @@ async function kumpulkanMetrik(db: PoolLike, schoolId?: string) {
   };
   isi(siswa, (m, r) => (m.siswa = angka(r["n"])));
   isi(guru, (m, r) => (m.guru = angka(r["n"])));
-  isi(rombel, (m, r) => {
-    m.rombel = angka(r["n"]);
+  isi(kelas, (m, r) => {
+    m.rombel = angka(r["rombel"]);
     m.kapasitas = angka(r["kapasitas"]);
+    m.rombelTanpaKapasitas = angka(r["tanpa_kapasitas"]);
+    m.kelasPenuh = angka(r["penuh"]);
   });
   isi(buku, (m, r) => (m.buku = angka(r["n"])));
   isi(perangkat, (m, r) => {
@@ -117,6 +162,7 @@ async function kumpulkanMetrik(db: PoolLike, schoolId?: string) {
     m.pagu = angka(r["pagu"]);
     m.realisasi = angka(r["realisasi"]);
     m.serapan = persen(m.realisasi, m.pagu);
+    m.laporAnggaran = m.pagu > 0;
   });
   isi(audit, (m, r) => (m.audit = angka(r["n"])));
   for (const m of peta.values()) m.utilisasi = persen(m.siswa, m.kapasitas);
@@ -128,6 +174,8 @@ function totalMetrik(m: Metrik, akumulasi: Metrik) {
   akumulasi.guru += m.guru;
   akumulasi.rombel += m.rombel;
   akumulasi.kapasitas += m.kapasitas;
+  akumulasi.rombelTanpaKapasitas += m.rombelTanpaKapasitas;
+  akumulasi.kelasPenuh += m.kelasPenuh;
   akumulasi.buku += m.buku;
   akumulasi.perangkat += m.perangkat;
   akumulasi.perangkatOnline += m.perangkatOnline;
@@ -285,12 +333,16 @@ export const getPusatSnapshot = createServerFn({ method: "GET" }).handler(async 
   const { mysqlPool } = await import("@/db/mysql.server");
   await requireIdentity(["pusat"]);
   const db = mysqlPool();
-  const [schoolRows, komposisiRows, kehadiranGuruRows] = await Promise.all([
+  const [schoolRows, komposisiRows, programRows, kehadiranGuruRows] = await Promise.all([
     db.execute<RowDataPacket[]>(
       "SELECT id,name,npsn,short_address,address,principal_name,academic_year,semester,data_mode,latitude,longitude FROM schools ORDER BY name",
     ),
     db.execute<RowDataPacket[]>(
       "SELECT employment_status status,COUNT(*) n FROM teachers GROUP BY employment_status ORDER BY employment_status",
+    ),
+    db.execute<RowDataPacket[]>(
+      `SELECT program,SUM(budget) pagu,SUM(realized) realisasi FROM budget_lines
+       GROUP BY program ORDER BY pagu DESC`,
     ),
     db.execute<RowDataPacket[]>(
       `SELECT COUNT(DISTINCT CONCAT(e.school_id,'|',t.id,'|',e.event_date)) n
@@ -318,7 +370,8 @@ export const getPusatSnapshot = createServerFn({ method: "GET" }).handler(async 
       latitude: row["latitude"] === null ? null : angka(row["latitude"]),
       longitude: row["longitude"] === null ? null : angka(row["longitude"]),
       ...m,
-      adaData: m.siswa > 0 || m.guru > 0 || m.kehadiranSampel > 0,
+      rasio: rasioBulat(m.siswa, m.guru),
+      adaData: m.siswa > 0 || m.guru > 0 || m.kehadiranSampel > 0 || m.pagu > 0,
     };
   });
   const total = metrikKosong();
@@ -329,13 +382,26 @@ export const getPusatSnapshot = createServerFn({ method: "GET" }).handler(async 
   );
   total.utilisasi = persen(total.siswa, total.kapasitas);
   total.serapan = persen(total.realisasi, total.pagu);
+  total.laporAnggaran = total.pagu > 0;
   return {
     sekolah,
     total,
+    rasio: rasioBulat(total.siswa, total.guru),
+    sekolahMelapor: {
+      data: sekolah.filter((s) => s.adaData).length,
+      anggaran: sekolah.filter((s) => s.laporAnggaran).length,
+      kehadiran: sekolah.filter((s) => s.kehadiranSampel > 0).length,
+    },
     perJenjang,
     komposisiGuru: komposisiRows[0].map((r) => ({
       status: String(r["status"] ?? "—"),
       jumlah: angka(r["n"]),
+    })),
+    programAnggaran: programRows[0].map((r) => ({
+      program: String(r["program"]),
+      pagu: angka(r["pagu"]),
+      realisasi: angka(r["realisasi"]),
+      serapan: persen(angka(r["realisasi"]), angka(r["pagu"])),
     })),
     kehadiranGuru: angka(kehadiranGuruRows[0][0]?.["n"]),
     tren,
@@ -372,7 +438,8 @@ export const getPusatSchoolDetail = createServerFn({ method: "GET" })
       tren,
     ] = await Promise.all([
       read(
-        `SELECT c.id,c.name,c.grade,COUNT(s.id) n,COALESCE(c.capacity,${KAPASITAS_PER_ROMBEL}) kapasitas
+        `SELECT c.id,c.name,c.grade,c.capacity,COUNT(s.id) n,
+            COALESCE(c.capacity,${KAPASITAS_PER_ROMBEL}) kapasitas
            FROM classes c LEFT JOIN students s ON s.school_id=c.school_id AND s.class_id=c.id
            WHERE c.school_id=? GROUP BY c.id,c.name,c.grade,c.capacity ORDER BY c.grade,c.name`,
       ),
@@ -398,7 +465,9 @@ export const getPusatSchoolDetail = createServerFn({ method: "GET" })
            WHERE e.school_id=? GROUP BY e.school_id,e.event_date
            ORDER BY e.event_date DESC LIMIT 20`,
       ),
-      read("SELECT program,budget,realized FROM budget_lines WHERE school_id=? ORDER BY id"),
+      read(
+        "SELECT program,budget,realized FROM budget_lines WHERE school_id=? ORDER BY budget DESC",
+      ),
       read("SELECT name,type,location,status FROM devices WHERE school_id=? ORDER BY name"),
       read(
         "SELECT employment_status status,COUNT(*) n FROM teachers WHERE school_id=? GROUP BY employment_status ORDER BY employment_status",
@@ -421,15 +490,24 @@ export const getPusatSchoolDetail = createServerFn({ method: "GET" })
         dataMode: String(school["data_mode"] ?? "operasional"),
       },
       metrik,
+      rasio: rasioBulat(metrik.siswa, metrik.guru),
       perJenjang,
       tren,
-      kelas: kelasRows.map((r) => ({
-        id: String(r["id"]),
-        nama: String(r["name"]),
-        tingkat: angka(r["grade"]),
-        siswa: angka(r["n"]),
-        kapasitas: angka(r["kapasitas"]),
-      })),
+      kelas: kelasRows.map((r) => {
+        const tercatat = r["capacity"] !== null && r["capacity"] !== undefined;
+        const kapasitas = angka(r["kapasitas"]);
+        const siswa = angka(r["n"]);
+        return {
+          id: String(r["id"]),
+          nama: String(r["name"]),
+          tingkat: angka(r["grade"]),
+          siswa,
+          kapasitas,
+          kapasitasTercatat: tercatat,
+          terisi: persen(siswa, kapasitas),
+          penuh: siswa > kapasitas,
+        };
+      }),
       kehadiran: absenRows.map((r) => ({
         tanggal: String(r["tanggal"]).slice(0, 10),
         total: angka(r["total"]),

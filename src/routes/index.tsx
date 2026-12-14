@@ -66,6 +66,12 @@ export const Route = createFileRoute("/")({
         property: "og:description",
         content: "Laporan penggunaan dan ringkasan operasional sekolah dalam satu layar.",
       },
+      {
+        property: "og:image",
+        content: "/cover.png",
+      },
+      { property: "og:type", content: "website"
+      }
     ],
   }),
   component: CommandCenter,
