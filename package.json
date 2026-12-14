@@ -13,6 +13,7 @@
     "test": "tsx --test tests/*.test.ts",
     "db:migrate": "tsx scripts/mysql-migrate.ts",
     "db:seed": "tsx scripts/mysql-seed.ts",
+    "db:seed-demo": "tsx scripts/mysql-seed-demo-schools.ts",
     "db:register-school": "tsx scripts/mysql-register-school.ts",
     "db:bootstrap-account": "tsx scripts/mysql-bootstrap-account.ts",
     "db:bootstrap-pusat": "tsx scripts/mysql-bootstrap-pusat.ts",
