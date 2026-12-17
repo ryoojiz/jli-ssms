@@ -3,6 +3,7 @@ import { CheckCircle2, Download, FileSpreadsheet, Loader2, Upload } from "lucide
 import { useCallback, useEffect, useState } from "react";
 
 import { AppShell, PageHeader } from "@/components/app-shell";
+import { DataTransformationWizard } from "@/components/data-transformation-wizard";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
@@ -16,6 +17,7 @@ import { useAuth } from "@/lib/auth-context";
 import { ambilDataModul, imporDataModul } from "@/lib/data-modul.functions";
 import { MODUL_IMPOR } from "@/lib/modul-impor";
 import { muatUlangDataCloud } from "@/lib/data-cloud";
+import { applyTransformRules, type TransformRule } from "@/lib/data-transformation";
 
 export const Route = createFileRoute("/impor-modul")({
   head: () => ({
@@ -57,6 +59,7 @@ function ImporModul() {
   const [modulId, setModulId] = useState(MODUL_IMPOR[0]!.id);
   const modul = MODUL_IMPOR.find((m) => m.id === modulId)!;
   const [data, setData] = useState<{ nama: string; baris: Baris[] }[] | null>(null);
+  const [wizardOpen, setWizardOpen] = useState(false);
   const [namaFile, setNamaFile] = useState("");
   const [proses, setProses] = useState(false);
   const [pesan, setPesan] = useState<{ ok: boolean; teks: string } | null>(null);
@@ -114,6 +117,7 @@ function ImporModul() {
         return;
       }
       setData(hasil);
+      setWizardOpen(true);
     } catch (e) {
       console.error(e);
       setPesan({ ok: false, teks: "File tidak bisa dibaca. Pastikan formatnya .xlsx." });
@@ -142,6 +146,54 @@ function ImporModul() {
       setPesan({ ok: false, teks: e instanceof Error ? e.message : "Gagal menyimpan data." });
     } finally {
       setProses(false);
+    }
+  }
+
+  function terapkanTransformasi(rules: TransformRule[]) {
+    if (!data) return;
+    try {
+      const transformed = applyTransformRules(
+        data.map((sheet) => ({
+          name: sheet.nama,
+          rows: sheet.baris.map((row) => row.data),
+        })),
+        rules,
+      );
+      const updated = data.map((sheet, index) => {
+        const sheetDefinition = modul.lembar.find((item) => item.nama === sheet.nama);
+        if (!sheetDefinition)
+          throw new Error(`Sheet ${sheet.nama} tidak ditemukan pada konfigurasi modul.`);
+        return {
+          ...sheet,
+          baris: sheet.baris.map((row, rowIndex) => {
+            const transformedRow = transformed[index]!.rows[rowIndex]!;
+            const keyParts = sheetDefinition.kunci.map((columnIndex) => {
+              const column = sheetDefinition.kolom[columnIndex]!;
+              const key = transformedRow[column];
+              return key === null || key === undefined || String(key).trim() === ""
+                ? null
+                : String(key).trim();
+            });
+            if (keyParts.some((part) => part === null))
+              throw new Error(
+                `${sheet.nama} baris ${rowIndex + 2}: nilai kunci tidak boleh kosong setelah transformasi.`,
+              );
+            return {
+              ...row,
+              kunci: keyParts.join("|"),
+              data: transformedRow as Baris["data"],
+            };
+          }),
+        };
+      });
+      setData(updated);
+      setWizardOpen(false);
+    } catch (error) {
+      console.error(error);
+      setPesan({
+        ok: false,
+        teks: error instanceof Error ? error.message : "Transformasi data gagal diterapkan.",
+      });
     }
   }
 
@@ -188,8 +240,23 @@ function ImporModul() {
           />
         </label>
 
-        {data && (
+        {data && wizardOpen && (
+          <DataTransformationWizard
+            channel={modulId}
+            sheets={data.map((sheet) => ({
+              name: sheet.nama,
+              rows: sheet.baris.map((row) => row.data),
+            }))}
+            onApply={terapkanTransformasi}
+            onCancel={() => setWizardOpen(false)}
+          />
+        )}
+
+        {data && !wizardOpen && (
           <div className="mt-5">
+            <Button variant="outline" onClick={() => setWizardOpen(true)}>
+              Atur transformasi
+            </Button>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               {data.map((d) => (
                 <div key={d.nama} className="rounded-lg bg-muted p-3">

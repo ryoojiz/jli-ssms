@@ -3,10 +3,16 @@ import { CheckCircle2, FileSpreadsheet, Loader2, Upload } from "lucide-react";
 import { useState } from "react";
 
 import { AppShell, PageHeader } from "@/components/app-shell";
+import { DataTransformationWizard } from "@/components/data-transformation-wizard";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { useAuth } from "@/lib/auth-context";
 import { muatUlangDataCloud } from "@/lib/data-cloud";
+import {
+  applyTransformRules,
+  type TransformRule,
+  type TransformSheet,
+} from "@/lib/data-transformation";
 import { imporDataSekolah, type DataImpor } from "@/lib/data-sekolah.functions";
 
 export const Route = createFileRoute("/impor-data")({
@@ -71,6 +77,7 @@ function uraikan(sheets: { sheet: string; data: Sel[][] }[]): DataImpor {
 function ImporData() {
   const { bolehAkses, bolehUbah } = useAuth();
   const [data, setData] = useState<DataImpor | null>(null);
+  const [wizardOpen, setWizardOpen] = useState(false);
   const [namaFile, setNamaFile] = useState("");
   const [proses, setProses] = useState(false);
   const [pesan, setPesan] = useState<{ ok: boolean; teks: string } | null>(null);
@@ -97,6 +104,7 @@ function ImporData() {
         return;
       }
       setData(hasil);
+      setWizardOpen(true);
     } catch (e) {
       console.error(e);
       setPesan({ ok: false, teks: "File tidak bisa dibaca. Pastikan formatnya .xlsx." });
@@ -120,6 +128,29 @@ function ImporData() {
     }
   }
 
+  function terapkanTransformasi(rules: TransformRule[]) {
+    if (!data) return;
+    const guru = applyTransformRules([{ name: "Guru", rows: data.guru }], rules)[0]!.rows;
+    const kelas = applyTransformRules([{ name: "Kelas", rows: data.kelas }], rules)[0]!.rows;
+    const siswa = applyTransformRules([{ name: "Siswa & Wali", rows: data.siswa }], rules)[0]!.rows;
+    const kehadiran = applyTransformRules([{ name: "Kehadiran", rows: data.kehadiran }], rules)[0]!.rows;
+    setData({
+      guru,
+      kelas,
+      siswa,
+      kehadiran,
+    });
+    setWizardOpen(false);
+  }
+
+  const sheetsTransformasi: TransformSheet[] = data
+    ? [
+        { name: "Guru", rows: data.guru.map((row) => ({ ...row })) },
+        { name: "Kelas", rows: data.kelas.map((row) => ({ ...row })) },
+        { name: "Siswa & Wali", rows: data.siswa.map((row) => ({ ...row })) },
+        { name: "Kehadiran", rows: data.kehadiran.map((row) => ({ ...row })) },
+      ]
+    : [];
   const ringkas = data && [
     ["Guru", data.guru.length],
     ["Kelas", data.kelas.length],
@@ -138,8 +169,20 @@ function ImporData() {
           <input type="file" accept=".xlsx" className="sr-only" aria-label="Pilih file Excel" onChange={(e) => void pilihFile(e.target.files?.[0])} />
         </label>
 
-        {ringkas && (
+        {data && wizardOpen && (
+          <DataTransformationWizard
+            channel="sekolah"
+            sheets={sheetsTransformasi}
+            onApply={terapkanTransformasi}
+            onCancel={() => setWizardOpen(false)}
+          />
+        )}
+
+        {ringkas && !wizardOpen && (
           <div className="mt-5">
+            <Button variant="outline" onClick={() => setWizardOpen(true)}>
+              Atur transformasi
+            </Button>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               {ringkas.map(([l, n]) => (
                 <div key={l} className="rounded-lg bg-muted p-3">
