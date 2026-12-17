@@ -91,13 +91,19 @@ export async function hydrateSchoolData() {
       ? r["employment_status"]
       : "Honorer") as "PNS" | "PPPK" | "Honorer",
   }));
+  const siswaPerKelas = new Map<string, number>();
+  for (const s of raw["SISWA"] ?? []) {
+    const kelasId = str(s["class_id"]);
+    siswaPerKelas.set(kelasId, (siswaPerKelas.get(kelasId) ?? 0) + 1);
+  }
   map(KELAS, "KELAS", (r) => ({
     id: str(r["id"]),
     nama: str(r["name"]),
     tingkat: num(r["grade"]),
     waliKelas: GURU.find((g) => g.id === r["homeroom_teacher_id"])?.nama ?? "-",
     ruang: str(r["room"]),
-    jumlahSiswa: num(r["capacity"]),
+    jumlahSiswa: siswaPerKelas.get(str(r["id"])) ?? 0,
+    kapasitas: r["capacity"] == null ? null : num(r["capacity"]),
   }));
   map(SISWA, "SISWA", (r) => ({
     id: str(r["id"]),

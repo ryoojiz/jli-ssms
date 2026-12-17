@@ -6,10 +6,9 @@
  * rasio siswa–guru, kontinuitas kehadiran, dan serapan anggaran (pagu vs realisasi).
  *
  * Sumber data:
- * - Kapasitas kursi  : `classes.capacity` per rombel. Bila sekolah belum mengisi
- *                      kolom tersebut, dipakai asumsi KAPASITAS_PER_ROMBEL dan
- *                      jumlah rombel tanpa kapasitas ikut dilaporkan agar tidak
- *                      terbaca sebagai data riil.
+ * - Kapasitas kursi  : `classes.capacity` per rombel. Kolom itu wajib dipakai apa
+ *                      adanya; rombel yang belum mengisinya dihitung terpisah
+ *                      (rombelTanpaKapasitas) dan tidak diisi dengan asumsi.
  * - Rasio siswa–guru : COUNT(students) dibanding COUNT(teachers), dibulatkan ke atas.
  * - Serapan anggaran : `budget_lines.budget` (pagu) dan `budget_lines.realized`.
  *
@@ -25,6 +24,7 @@ type Metrik = {
   guru: number;
   rombel: number;
   kapasitas: number;
+  siswaDenganKapasitas: number;
   rombelTanpaKapasitas: number;
   kelasPenuh: number;
   utilisasi: number;
@@ -41,9 +41,6 @@ type Metrik = {
   audit: number;
 };
 
-/** Kapasitas ideal per rombel dipakai bila data capacity belum diisi sekolah. */
-const KAPASITAS_PER_ROMBEL = 32;
-
 const angka = (value: unknown) => Number(value ?? 0);
 const persen = (bagian: number, total: number) =>
   total > 0 ? Math.round((bagian / total) * 1000) / 10 : 0;
@@ -57,6 +54,7 @@ function metrikKosong(): Metrik {
     guru: 0,
     rombel: 0,
     kapasitas: 0,
+    siswaDenganKapasitas: 0,
     rombelTanpaKapasitas: 0,
     kelasPenuh: 0,
     utilisasi: 0,
@@ -82,10 +80,10 @@ type PoolLike = {
 const QUERY_KELAS = `
   SELECT c.school_id,
     COUNT(*) rombel,
-    SUM(COALESCE(c.capacity,${KAPASITAS_PER_ROMBEL})) kapasitas,
+    COALESCE(SUM(c.capacity),0) kapasitas,
     SUM(c.capacity IS NULL) tanpa_kapasitas,
-    SUM(COALESCE(t.n,0)) siswa_kelas,
-    SUM(COALESCE(t.n,0) > COALESCE(c.capacity,${KAPASITAS_PER_ROMBEL})) penuh
+    SUM(CASE WHEN c.capacity IS NOT NULL THEN COALESCE(t.n,0) ELSE 0 END) siswa_dengan_kapasitas,
+    SUM(c.capacity IS NOT NULL AND COALESCE(t.n,0) > c.capacity) penuh
   FROM classes c
   LEFT JOIN (
     SELECT school_id,class_id,COUNT(*) n FROM students GROUP BY school_id,class_id
@@ -145,6 +143,7 @@ async function kumpulkanMetrik(db: PoolLike, schoolId?: string) {
   isi(kelas, (m, r) => {
     m.rombel = angka(r["rombel"]);
     m.kapasitas = angka(r["kapasitas"]);
+    m.siswaDenganKapasitas = angka(r["siswa_dengan_kapasitas"]);
     m.rombelTanpaKapasitas = angka(r["tanpa_kapasitas"]);
     m.kelasPenuh = angka(r["penuh"]);
   });
@@ -165,7 +164,7 @@ async function kumpulkanMetrik(db: PoolLike, schoolId?: string) {
     m.laporAnggaran = m.pagu > 0;
   });
   isi(audit, (m, r) => (m.audit = angka(r["n"])));
-  for (const m of peta.values()) m.utilisasi = persen(m.siswa, m.kapasitas);
+  for (const m of peta.values()) m.utilisasi = persen(m.siswaDenganKapasitas, m.kapasitas);
   return peta;
 }
 
@@ -174,6 +173,7 @@ function totalMetrik(m: Metrik, akumulasi: Metrik) {
   akumulasi.guru += m.guru;
   akumulasi.rombel += m.rombel;
   akumulasi.kapasitas += m.kapasitas;
+  akumulasi.siswaDenganKapasitas += m.siswaDenganKapasitas;
   akumulasi.rombelTanpaKapasitas += m.rombelTanpaKapasitas;
   akumulasi.kelasPenuh += m.kelasPenuh;
   akumulasi.buku += m.buku;
@@ -213,9 +213,11 @@ async function kumpulkanPerJenjang(db: PoolLike, schoolId?: string) {
   const filterPenugasanMapel = schoolId ? "WHERE ta.school_id=?" : "";
   const [kelasRows, guruRows] = await Promise.all([
     db.execute<RowDataPacket[]>(
-      `SELECT grade,SUM(jumlah_siswa) siswa,COUNT(*) rombel,SUM(kapasitas) kapasitas
+      `SELECT grade,SUM(jumlah_siswa) siswa,
+         SUM(CASE WHEN kapasitas IS NOT NULL THEN jumlah_siswa ELSE 0 END) siswa_dengan_kapasitas,
+         COUNT(*) rombel,COALESCE(SUM(kapasitas),0) kapasitas
        FROM (
-         SELECT c.school_id,c.id,c.grade,COALESCE(c.capacity,${KAPASITAS_PER_ROMBEL}) kapasitas,
+         SELECT c.school_id,c.id,c.grade,c.capacity kapasitas,
            COUNT(s.id) jumlah_siswa
          FROM classes c LEFT JOIN students s ON s.school_id=c.school_id AND s.class_id=c.id
          ${filterKelas}
@@ -237,12 +239,29 @@ async function kumpulkanPerJenjang(db: PoolLike, schoolId?: string) {
   ]);
   const grades = new Map<
     number,
-    { tingkat: number; siswa: number; guru: number; rombel: number; kapasitas: number }
+    {
+      tingkat: number;
+      siswa: number;
+      siswaDenganKapasitas: number;
+      guru: number;
+      rombel: number;
+      kapasitas: number;
+    }
   >(
     Array.from(
       { length: 6 },
       (_, index) =>
-        [index + 1, { tingkat: index + 1, siswa: 0, guru: 0, rombel: 0, kapasitas: 0 }] as const,
+        [
+          index + 1,
+          {
+            tingkat: index + 1,
+            siswa: 0,
+            siswaDenganKapasitas: 0,
+            guru: 0,
+            rombel: 0,
+            kapasitas: 0,
+          },
+        ] as const,
     ),
   );
   for (const row of kelasRows[0]) {
@@ -250,6 +269,7 @@ async function kumpulkanPerJenjang(db: PoolLike, schoolId?: string) {
     const item = grades.get(grade);
     if (!item) continue;
     item.siswa = angka(row["siswa"]);
+    item.siswaDenganKapasitas = angka(row["siswa_dengan_kapasitas"]);
     item.rombel = angka(row["rombel"]);
     item.kapasitas = angka(row["kapasitas"]);
   }
@@ -380,7 +400,7 @@ export const getPusatSnapshot = createServerFn({ method: "GET" }).handler(async 
     sekolah.reduce((sum, s) => sum + (s.kehadiran * s.kehadiranSampel) / 100, 0),
     total.kehadiranSampel,
   );
-  total.utilisasi = persen(total.siswa, total.kapasitas);
+  total.utilisasi = persen(total.siswaDenganKapasitas, total.kapasitas);
   total.serapan = persen(total.realisasi, total.pagu);
   total.laporAnggaran = total.pagu > 0;
   return {
@@ -438,8 +458,7 @@ export const getPusatSchoolDetail = createServerFn({ method: "GET" })
       tren,
     ] = await Promise.all([
       read(
-        `SELECT c.id,c.name,c.grade,c.capacity,COUNT(s.id) n,
-            COALESCE(c.capacity,${KAPASITAS_PER_ROMBEL}) kapasitas
+        `SELECT c.id,c.name,c.grade,c.capacity AS kapasitas,COUNT(s.id) n
            FROM classes c LEFT JOIN students s ON s.school_id=c.school_id AND s.class_id=c.id
            WHERE c.school_id=? GROUP BY c.id,c.name,c.grade,c.capacity ORDER BY c.grade,c.name`,
       ),
@@ -494,8 +513,8 @@ export const getPusatSchoolDetail = createServerFn({ method: "GET" })
       perJenjang,
       tren,
       kelas: kelasRows.map((r) => {
-        const tercatat = r["capacity"] !== null && r["capacity"] !== undefined;
-        const kapasitas = angka(r["kapasitas"]);
+        const tercatat = r["kapasitas"] !== null && r["kapasitas"] !== undefined;
+        const kapasitas = tercatat ? angka(r["kapasitas"]) : null;
         const siswa = angka(r["n"]);
         return {
           id: String(r["id"]),
@@ -504,8 +523,8 @@ export const getPusatSchoolDetail = createServerFn({ method: "GET" })
           siswa,
           kapasitas,
           kapasitasTercatat: tercatat,
-          terisi: persen(siswa, kapasitas),
-          penuh: siswa > kapasitas,
+          terisi: tercatat ? persen(siswa, kapasitas ?? 0) : null,
+          penuh: tercatat ? siswa > (kapasitas ?? 0) : false,
         };
       }),
       kehadiran: absenRows.map((r) => ({

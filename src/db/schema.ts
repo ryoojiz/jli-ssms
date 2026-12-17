@@ -46,6 +46,7 @@ export const classes = mysqlTable(
     id: varchar("id", { length: 40 }).notNull(),
     name: varchar("name", { length: 40 }).notNull(),
     grade: int("grade").notNull(),
+    capacity: int("capacity"),
   },
   (t) => [primaryKey({ columns: [t.schoolId, t.id] })],
 );

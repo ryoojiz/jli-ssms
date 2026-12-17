@@ -105,6 +105,7 @@ export type Kelas = {
   waliKelas: string;
   ruang: string;
   jumlahSiswa: number;
+  kapasitas?: number | null;
 };
 
 export const KELAS: Kelas[] = [

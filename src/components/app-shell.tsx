@@ -180,6 +180,9 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { sesi, siapMemuat, keluar, pilihSekolah, bolehAkses } = useAuth();
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const sekolahDariRute = pathname.startsWith("/pusat/")
+    ? decodeURIComponent(pathname.slice("/pusat/".length))
+    : "";
   const modul = pathname.startsWith("/pusat") ? "pusat" : MODUL_PATH[pathname];
   const ruteGuru =
     pathname === "/siswa-saya" || pathname.startsWith("/tugas/") || pathname.startsWith("/ujian/");
@@ -267,7 +270,11 @@ export function AppShell({ children }: { children: ReactNode }) {
 
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-semibold text-foreground">
-                {sesi.peran === "pusat" ? "Dinas Pendidikan · Seluruh Sekolah" : sesi.schoolName}
+                {sesi.peran === "pusat"
+                  ? sekolahDariRute
+                    ? "Dinas Pendidikan · Detail Sekolah"
+                    : "Dinas Pendidikan · Seluruh Sekolah"
+                  : sesi.schoolName}
               </p>
               <p className="truncate text-xs text-muted-foreground">
                 {sesi.peran === "pusat"
@@ -276,7 +283,25 @@ export function AppShell({ children }: { children: ReactNode }) {
               </p>
             </div>
 
-            {(sesi.schools?.length ?? 0) > 1 ? (
+            {sesi.peran === "pusat" ? (
+              <select
+                aria-label="Pilih lingkup dashboard"
+                className="max-w-36 rounded-md border border-input bg-background px-2 py-2 text-xs sm:max-w-48"
+                value={sekolahDariRute}
+                onChange={(event) => {
+                  const id = event.target.value;
+                  if (id) void navigate({ to: "/pusat/$schoolId", params: { schoolId: id } });
+                  else void navigate({ to: "/pusat" });
+                }}
+              >
+                <option value="">Semua Sekolah</option>
+                {sesi.schools?.map((school) => (
+                  <option key={school.id} value={school.id}>
+                    {school.name}
+                  </option>
+                ))}
+              </select>
+            ) : (sesi.schools?.length ?? 0) > 1 ? (
               <select
                 aria-label="Pilih sekolah aktif"
                 className="max-w-36 rounded-md border border-input bg-background px-2 py-2 text-xs sm:max-w-48"
@@ -291,10 +316,10 @@ export function AppShell({ children }: { children: ReactNode }) {
               </select>
             ) : null}
 
-            <div className="relative hidden w-52 shrink md:block xl:w-64">
+            {/* <div className="relative hidden w-52 shrink md:block xl:w-64">
               <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
               <Input placeholder="Cari siswa, aset, transaksi…" className="pl-9" />
-            </div>
+            </div> */}
 
             <div className="flex shrink-0 items-center gap-1.5">
               <img

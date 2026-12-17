@@ -137,6 +137,11 @@ function MasterData() {
               { judul: "Wali kelas", render: (k) => k.waliKelas },
               { judul: "Ruang", render: (k) => k.ruang },
               { judul: "Jumlah siswa", kanan: true, render: (k) => k.jumlahSiswa },
+              {
+                judul: "Kapasitas",
+                kanan: true,
+                render: (k) => (k.kapasitas == null ? "—" : k.kapasitas),
+              },
             ]}
           />
         </TabsContent>

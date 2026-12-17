@@ -98,7 +98,7 @@ try {
     name: k.nama,
     grade: k.tingkat,
     room: k.ruang,
-    capacity: k.jumlahSiswa,
+    capacity: null,
     homeroom_teacher_id: GURU.find((g) => g.nama === k.waliKelas)?.id ?? null,
   }));
   await all("students", SISWA, (s) => ({

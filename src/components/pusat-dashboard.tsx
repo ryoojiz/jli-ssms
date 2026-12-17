@@ -4,7 +4,6 @@ import {
   ArrowRight,
   Building2,
   CalendarCheck,
-  Cpu,
   GraduationCap,
   MapPin,
   UserCheck,
@@ -34,7 +33,6 @@ import {
 
 import { AppShell, PageHeader, StatusPill, nadaStatus } from "@/components/app-shell";
 import { TabelData } from "@/components/data-table";
-import { StatCard } from "@/components/stat-card";
 import { Card } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { getPusatSchoolDetail, getPusatSnapshot } from "@/lib/pusat.functions";
@@ -181,8 +179,8 @@ function Kpi({
 function catatanKapasitas(tanpa: number, rombel: number) {
   if (rombel === 0) return "Belum ada rombel terdaftar";
   if (tanpa === 0) return "Kapasitas diisi seluruh rombel";
-  if (tanpa === rombel) return "Asumsi 32 kursi/rombel (belum diisi)";
-  return `${tanpa}/${rombel} rombel pakai asumsi 32 kursi`;
+  if (tanpa === rombel) return "Kapasitas belum diisi untuk semua rombel";
+  return `${tanpa}/${rombel} rombel belum mengisi kapasitas`;
 }
 
 function KartuRingkas({
@@ -195,29 +193,29 @@ function KartuRingkas({
   kehadiranGuru: number;
 }) {
   return (
-    <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-      <StatCard
+    <section className="grid grid-cols-2 gap-3 md:grid-cols-4">
+      <Kpi
         label="Sekolah terdaftar"
         nilai={bilangan(jumlahSekolah)}
         keterangan="Seluruh sekolah dalam sistem"
         icon={Building2}
         aksen="primary"
       />
-      <StatCard
+      <Kpi
         label="Total siswa"
         nilai={bilangan(total.siswa)}
         keterangan={`${bilangan(total.rombel)} rombel · kapasitas ${bilangan(total.kapasitas)} kursi`}
         icon={Users}
         aksen="info"
       />
-      <StatCard
+      <Kpi
         label="Rasio siswa : guru"
         nilai={`1 : ${rasio(total.siswa, total.guru)}`}
         keterangan={`${bilangan(total.siswa)} siswa · ${bilangan(total.guru)} guru`}
         icon={GraduationCap}
         aksen="success"
       />
-      <StatCard
+      <Kpi
         label="Kehadiran siswa"
         nilai={total.kehadiran}
         satuan="%"
@@ -225,7 +223,7 @@ function KartuRingkas({
         icon={CalendarCheck}
         aksen="success"
       />
-      <StatCard
+      <Kpi
         label="Kehadiran guru"
         nilai={kehadiranGuru > 0 ? bilangan(kehadiranGuru) : "—"}
         satuan={kehadiranGuru > 0 ? "check-in" : ""}
@@ -237,28 +235,25 @@ function KartuRingkas({
         icon={UserCheck}
         aksen="info"
       />
-      <StatCard
+      <Kpi
         label="Kapasitas sekolah"
-        nilai={total.utilisasi}
-        satuan="%"
-        keterangan={`${bilangan(total.siswa)} siswa dari ${bilangan(total.kapasitas)} kursi`}
+        nilai={total.kapasitas > 0 ? total.utilisasi : "—"}
+        satuan={total.kapasitas > 0 ? "%" : ""}
+        keterangan={
+          total.kapasitas > 0
+            ? `${bilangan(total.siswaDenganKapasitas)} siswa di rombel terisi / ${bilangan(total.kapasitas)} kursi${total.rombelTanpaKapasitas > 0 ? ` · ${total.rombelTanpaKapasitas} rombel tanpa kapasitas` : ""}`
+            : `${total.rombelTanpaKapasitas} rombel belum mengisi kapasitas`
+        }
         icon={Building2}
         aksen="warning"
       />
-      <StatCard
+      <Kpi
         label="Serapan anggaran"
         nilai={total.serapan}
         satuan="%"
         keterangan={`${rupiah(total.realisasi)} dari ${rupiah(total.pagu)}`}
         icon={Wallet}
         aksen="primary"
-      />
-      <StatCard
-        label="Perangkat online"
-        nilai={`${bilangan(total.perangkatOnline)}/${bilangan(total.perangkat)}`}
-        keterangan={`${bilangan(total.perangkat - total.perangkatOnline)} perangkat offline`}
-        icon={Cpu}
-        aksen="info"
       />
     </section>
   );
@@ -317,9 +312,9 @@ function BlokSorotan({
 
 function SorotanPengawasan({ sekolah, total }: { sekolah: Sekolah[]; total: Snapshot["total"] }) {
   const tanpaData = sekolah.filter((s) => !s.adaData);
-  const lewat = [...sekolah]
-    .filter((s) => s.utilisasi > 100)
-    .sort((a, b) => b.utilisasi - a.utilisasi);
+  const lewat = sekolah
+    .filter((s) => s.kapasitas > 0 && s.siswaDenganKapasitas / s.kapasitas > 1)
+    .sort((a, b) => b.siswaDenganKapasitas / b.kapasitas - a.siswaDenganKapasitas / a.kapasitas);
   const hadirRendah = [...sekolah]
     .filter((s) => s.kehadiranSampel > 0 && s.kehadiran < 95)
     .sort((a, b) => a.kehadiran - b.kehadiran);
@@ -327,7 +322,14 @@ function SorotanPengawasan({ sekolah, total }: { sekolah: Sekolah[]; total: Snap
     .filter((s) => s.laporAnggaran && s.serapan < 80)
     .sort((a, b) => a.serapan - b.serapan);
   const rombelPenuh = sekolah.reduce((n, s) => n + s.kelasPenuh, 0);
-  const kurangKursi = Math.max(0, total.siswa - total.kapasitas);
+  const kurangKursi = Math.max(0, total.siswaDenganKapasitas - total.kapasitas);
+  const catatanKapasitas = (() => {
+    const parts = [`${rombelPenuh} rombel penuh`];
+    if (kurangKursi > 0) parts.push(`kekurangan ${bilangan(kurangKursi)} kursi`);
+    if (total.rombelTanpaKapasitas > 0)
+      parts.push(`${total.rombelTanpaKapasitas} rombel tanpa kapasitas`);
+    return parts.join(" · ");
+  })();
 
   return (
     <Card className="p-4">
@@ -357,14 +359,12 @@ function SorotanPengawasan({ sekolah, total }: { sekolah: Sekolah[]; total: Snap
           baris={lewat.map((s) => ({
             id: s.id,
             nama: s.nama,
-            nilai: `${s.utilisasi}% (+${bilangan(s.siswa - s.kapasitas)} kursi)`,
+            nilai: `${Math.round((s.siswaDenganKapasitas / s.kapasitas) * 100)}% (+${bilangan(
+              s.siswaDenganKapasitas - s.kapasitas,
+            )} kursi)`,
           }))}
           kosong="Tidak ada sekolah yang melebihi kapasitas."
-          catatan={
-            rombelPenuh > 0
-              ? `${rombelPenuh} rombel penuh · kekurangan ${bilangan(kurangKursi)} kursi`
-              : undefined
-          }
+          catatan={rombelPenuh > 0 || total.rombelTanpaKapasitas > 0 ? catatanKapasitas : undefined}
         />
         <BlokSorotan
           judul="Kehadiran siswa di bawah 95%"
@@ -440,7 +440,7 @@ function GrafikSiswaGuruRasio({ sekolah }: { sekolah: Sekolah[] }) {
           </p>
         </div>
       </div>
-      <div className="mt-3 h-64">
+      <div className="mt-3 h-56">
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
             <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border)" />
@@ -513,16 +513,17 @@ function GrafikOkupansi({ sekolah, total }: { sekolah: Sekolah[]; total: Snapsho
     nama: namaPendek(s.nama),
     lengkap: s.nama,
     terisi: s.utilisasi,
-    siswa: s.siswa,
+    siswa: s.siswaDenganKapasitas,
     kapasitas: s.kapasitas,
   }));
   return (
     <Card className="p-4">
       <h2 className="text-sm font-semibold text-foreground">Okupansi kursi</h2>
       <p className="text-xs text-muted-foreground">
-        Siswa terhadap kapasitas rombel. Garis 100% = kapasitas penuh.
+        Siswa di rombel dengan kapasitas terisi terhadap kapasitas tersebut. Garis 100% = kapasitas
+        penuh.
       </p>
-      <div className="mt-3 h-64">
+      <div className="mt-3 h-56">
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={data} margin={{ top: 16, right: 8, bottom: 0, left: 0 }}>
             <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border)" />
@@ -843,7 +844,7 @@ function GrafikSekolah({ sekolah }: { sekolah: Sekolah[] }) {
       <p className="mb-4 text-xs text-muted-foreground">
         Rasio siswa:guru dicantumkan pada label tiap sekolah.
       </p>
-      <div className="h-72">
+      <div className="h-60">
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={data}>
             <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border)" />
@@ -871,7 +872,7 @@ function GrafikJenjang({ data }: { data: Snapshot["perJenjang"] }) {
       <p className="mb-4 text-xs text-muted-foreground">
         Perbandingan jumlah murid dan guru; jumlah rombel tersedia pada tooltip.
       </p>
-      <div className="h-72">
+      <div className="h-60">
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={data}>
             <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border)" />
@@ -902,9 +903,13 @@ function GrafikJenjang({ data }: { data: Snapshot["perJenjang"] }) {
       <p className="mt-2 text-[11px] text-muted-foreground">
         {data
           .map((row) => {
-            const utilisasi = row.kapasitas ? Math.round((row.siswa / row.kapasitas) * 100) : 0;
-            const over = row.kapasitas > 0 && row.siswa > row.kapasitas;
-            return `K${row.tingkat}: ${row.rombel} rombel · ${utilisasi}%${over ? " (over)" : ""}`;
+            const utilisasi = row.kapasitas
+              ? Math.round((row.siswaDenganKapasitas / row.kapasitas) * 100)
+              : 0;
+            const over = row.kapasitas > 0 && row.siswaDenganKapasitas > row.kapasitas;
+            return row.kapasitas > 0
+              ? `K${row.tingkat}: ${row.rombel} rombel · ${utilisasi}%${over ? " (over)" : ""}`
+              : `K${row.tingkat}: ${row.rombel} rombel · kapasitas belum diisi`;
           })
           .join(" · ")}
       </p>
@@ -927,7 +932,7 @@ function GrafikTrenKehadiran({ tren }: { tren: Snapshot["tren"] }) {
           Belum ada data tren kehadiran bulanan.
         </p>
       ) : (
-        <div className="h-72">
+        <div className="h-60">
           <ResponsiveContainer width="100%" height="100%">
             <LineChart data={data}>
               <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border)" />
@@ -969,46 +974,6 @@ function GrafikTrenKehadiran({ tren }: { tren: Snapshot["tren"] }) {
         <span className="inline-block w-5 border-t-2 border-dashed border-[var(--color-chart-4)]" />
         Target KPI kehadiran: {TARGET_KEHADIRAN}% (acuan tampilan, sesuaikan kebijakan daerah).
       </p>
-    </Card>
-  );
-}
-
-function GrafikTrenAnggaran({ tren }: { tren: Snapshot["tren"] }) {
-  const data = tren.filter((row) => row.serapan !== null);
-  return (
-    <Card className="p-5">
-      <h2 className="text-sm font-semibold text-foreground">Serapan anggaran bulanan</h2>
-      <p className="mb-4 text-xs text-muted-foreground">
-        Tren progres serapan bulanan dari KPI yang tercatat.
-      </p>
-      {data.length === 0 ? (
-        <p className="py-10 text-center text-xs text-muted-foreground">
-          Belum ada data tren anggaran bulanan.
-        </p>
-      ) : (
-        <div className="h-72">
-          <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={data}>
-              <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border)" />
-              <XAxis dataKey="periode" tick={{ fontSize: 11 }} />
-              <YAxis domain={[0, 100]} tick={{ fontSize: 11 }} unit="%" />
-              <Tooltip
-                formatter={(value: number) => [`${value}%`, "Serapan anggaran"]}
-                contentStyle={{ borderRadius: 8, borderColor: "var(--color-border)", fontSize: 12 }}
-              />
-              <Legend wrapperStyle={{ fontSize: 11 }} />
-              <Line
-                type="monotone"
-                dataKey="serapan"
-                name="Serapan anggaran"
-                stroke="var(--color-chart-3)"
-                strokeWidth={2.5}
-                dot={{ r: 3 }}
-              />
-            </LineChart>
-          </ResponsiveContainer>
-        </div>
-      )}
     </Card>
   );
 }
@@ -1058,7 +1023,7 @@ function TabelSekolah({ sekolah }: { sekolah: Sekolah[] }) {
   return (
     <TabelData
       judul="Rekap seluruh sekolah"
-      deskripsi="Klik nama sekolah untuk membuka drilldown data sekolah tersebut."
+      deskripsi="Klik nama sekolah untuk membuka drilldown data sekolah tersebut. Kolom kursi hanya memakai rombel yang kapasitasnya terisi; tanda * ada rombel tanpa kapasitas."
       data={sekolah}
       kolom={[
         {
@@ -1079,11 +1044,24 @@ function TabelSekolah({ sekolah }: { sekolah: Sekolah[] }) {
         {
           judul: "Kursi",
           kanan: true,
-          render: (s) => (
-            <span className={s.utilisasi > 100 ? "font-semibold text-destructive" : undefined}>
-              {bilangan(s.siswa)}/{bilangan(s.kapasitas)} · {s.utilisasi}%
-            </span>
-          ),
+          render: (s) => {
+            const terisi = s.siswaDenganKapasitas;
+            const utilisasi = s.kapasitas > 0 ? Math.round((terisi / s.kapasitas) * 100) : 0;
+            return (
+              <span
+                className={
+                  s.kapasitas > 0 && terisi > s.kapasitas
+                    ? "font-semibold text-destructive"
+                    : undefined
+                }
+              >
+                {s.kapasitas > 0
+                  ? `${bilangan(terisi)}/${bilangan(s.kapasitas)} · ${utilisasi}%`
+                  : "—"}
+                {s.rombelTanpaKapasitas > 0 ? "*" : ""}
+              </span>
+            );
+          },
         },
         {
           judul: "Hadir",
@@ -1128,10 +1106,9 @@ function Muat() {
 function CatatanSumber() {
   return (
     <p className="text-[11px] leading-relaxed text-muted-foreground">
-      Kapasitas kursi diambil dari kolom kapasitas tiap rombel; bila sekolah belum mengisinya,
-      dipakai asumsi 32 kursi/rombel dan jumlahnya ditandai. Rasio siswa : guru = jumlah siswa
-      dibagi jumlah guru, dibulatkan ke atas. Serapan anggaran = realisasi dibagi pagu dari baris
-      anggaran sekolah.
+      Kapasitas kursi diambil dari kolom capacity tiap rombel; rombel yang belum mengisinya ditandai
+      dan tidak dipakai sebagai asumsi. Rasio siswa : guru = jumlah siswa dibagi jumlah guru,
+      dibulatkan ke atas. Serapan anggaran = realisasi dibagi pagu dari baris anggaran sekolah.
     </p>
   );
 }
@@ -1182,7 +1159,7 @@ export function BerandaPusat() {
       {galat ? <MuatGagal galat={galat} /> : null}
       {!data && !galat ? <Muat /> : null}
       {data ? (
-        <div className="space-y-6">
+        <div className="space-y-4">
           {data.sekolah.some((s) => s.dataMode === "simulasi") ? (
             <div
               role="status"
@@ -1203,7 +1180,6 @@ export function BerandaPusat() {
             <GrafikKomposisiGuru data={data.komposisiGuru} dataPerJenjang={data.perJenjang} />
             <GrafikJenjang data={data.perJenjang} />
             <GrafikTrenKehadiran tren={data.tren} />
-            <GrafikTrenAnggaran tren={data.tren} />
           </div>
           <GrafikAnggaranProgram
             data={data.programAnggaran}
@@ -1231,7 +1207,7 @@ export function DashboardPusat() {
       {galat ? <MuatGagal galat={galat} /> : null}
       {!data && !galat ? <Muat /> : null}
       {data ? (
-        <div className="space-y-6">
+        <div className="space-y-4">
           {data.sekolah.some((s) => s.dataMode === "simulasi") ? (
             <div
               role="status"
@@ -1245,7 +1221,6 @@ export function DashboardPusat() {
           <p className="text-xs text-muted-foreground">
             Data diambil{" "}
             {new Date(data.dibuatPada).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB.
-            Sekolah tanpa catatan ditampilkan dengan status “Belum ada data”.
           </p>
           <KartuRingkas
             total={data.total}
@@ -1258,7 +1233,6 @@ export function DashboardPusat() {
             <GrafikKomposisiGuru data={data.komposisiGuru} dataPerJenjang={data.perJenjang} />
             <GrafikJenjang data={data.perJenjang} />
             <GrafikTrenKehadiran tren={data.tren} />
-            <GrafikTrenAnggaran tren={data.tren} />
           </div>
           <GrafikAnggaranProgram
             data={data.programAnggaran}
@@ -1274,25 +1248,26 @@ export function DashboardPusat() {
   );
 }
 
-/** Rincian kapasitas per kelas: terisi, kapasitas, dan asal angkanya. */
+/** Rincian kapasitas per kelas: terisi, kapasitas, dan status datanya. */
 function PaneKelas({ kelas, metrik }: { kelas: Detail["kelas"]; metrik: Detail["metrik"] }) {
   const penuh = kelas.filter((k) => k.penuh);
-  const asumsi = kelas.filter((k) => !k.kapasitasTercatat);
+  const tanpaKapasitas = kelas.filter((k) => !k.kapasitasTercatat);
   return (
     <Card className="p-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <div>
           <h2 className="text-sm font-semibold text-foreground">Kapasitas per kelas</h2>
           <p className="text-xs text-muted-foreground">
-            Jumlah siswa terhadap kapasitas tiap rombel.
+            Jumlah siswa terhadap kapasitas tiap rombel; kapasitas yang belum diisi tidak dipakai
+            sebagai asumsi.
           </p>
         </div>
         <div className="flex flex-wrap gap-1.5">
           <StatusPill nada={penuh.length > 0 ? "bahaya" : "baik"}>
             {penuh.length} rombel di atas kapasitas
           </StatusPill>
-          <StatusPill nada={asumsi.length > 0 ? "peringatan" : "baik"}>
-            {asumsi.length} pakai asumsi 32
+          <StatusPill nada={tanpaKapasitas.length > 0 ? "peringatan" : "baik"}>
+            {tanpaKapasitas.length} rombel tanpa kapasitas
           </StatusPill>
         </div>
       </div>
@@ -1309,13 +1284,21 @@ function PaneKelas({ kelas, metrik }: { kelas: Detail["kelas"]; metrik: Detail["
             >
               <span className="text-[11px] font-semibold text-foreground">{k.nama}</span>
               <div className="h-2 overflow-hidden rounded-full bg-secondary">
-                <div
-                  className={cn(
-                    "h-full rounded-full",
-                    k.penuh ? "bg-destructive" : k.terisi >= 90 ? "bg-warning" : "bg-primary",
-                  )}
-                  style={{ width: `${Math.max(2, Math.min(100, k.terisi))}%` }}
-                />
+                {k.kapasitas === null ? (
+                  <div className="h-full w-0" />
+                ) : (
+                  <div
+                    className={cn(
+                      "h-full rounded-full",
+                      k.penuh
+                        ? "bg-destructive"
+                        : (k.terisi ?? 0) >= 90
+                          ? "bg-warning"
+                          : "bg-primary",
+                    )}
+                    style={{ width: `${Math.max(2, Math.min(100, k.terisi ?? 0))}%` }}
+                  />
+                )}
               </div>
               <span
                 className={cn(
@@ -1323,19 +1306,21 @@ function PaneKelas({ kelas, metrik }: { kelas: Detail["kelas"]; metrik: Detail["
                   k.penuh ? "font-semibold text-destructive" : "text-muted-foreground",
                 )}
               >
-                {bilangan(k.siswa)}/{bilangan(k.kapasitas)}
-                {k.kapasitasTercatat ? "" : "*"}
+                {bilangan(k.siswa)}/{k.kapasitas === null ? "—" : bilangan(k.kapasitas)}
               </span>
             </li>
           ))}
         </ul>
       )}
       <p className="mt-3 text-[11px] leading-relaxed text-muted-foreground">
-        {asumsi.length > 0
-          ? `* Kapasitas belum diisi sekolah; dipakai asumsi ${32} kursi/rombel. `
+        {metrik.rombelTanpaKapasitas > 0
+          ? `${metrik.rombelTanpaKapasitas} rombel belum mengisi kapasitas dan tidak dihitung sebagai kapasitas. `
           : ""}
-        Total {bilangan(metrik.siswa)} siswa di {bilangan(metrik.kapasitas)} kursi (
-        {metrik.utilisasi}%).
+        Total {bilangan(metrik.siswaDenganKapasitas)} siswa di rombel terisi di{" "}
+        {bilangan(metrik.kapasitas)} kursi ({metrik.utilisasi}%).{" "}
+        {metrik.siswa - metrik.siswaDenganKapasitas > 0
+          ? `${bilangan(metrik.siswa - metrik.siswaDenganKapasitas)} siswa ada di rombel tanpa kapasitas.`
+          : ""}
       </p>
     </Card>
   );
@@ -1412,15 +1397,32 @@ export function DetailSekolahPusat({ schoolId }: { schoolId: string }) {
             />
             <Kpi
               label="Okupansi kursi"
-              nilai={data.metrik.utilisasi}
-              satuan="%"
-              keterangan={`${bilangan(data.metrik.siswa)} / ${bilangan(data.metrik.kapasitas)} kursi`}
+              nilai={data.metrik.kapasitas > 0 ? data.metrik.utilisasi : "—"}
+              satuan={data.metrik.kapasitas > 0 ? "%" : ""}
+              keterangan={
+                data.metrik.kapasitas > 0
+                  ? `${bilangan(data.metrik.siswaDenganKapasitas)} / ${bilangan(data.metrik.kapasitas)} kursi` +
+                    (data.metrik.rombelTanpaKapasitas > 0
+                      ? ` · ${data.metrik.rombelTanpaKapasitas} rombel tanpa kapasitas`
+                      : "")
+                  : "Kapasitas belum diisi"
+              }
               icon={Building2}
-              aksen={data.metrik.utilisasi > 100 ? "danger" : "warning"}
-              bar={{
-                nilai: data.metrik.utilisasi,
-                nada: data.metrik.utilisasi > 100 ? "bg-destructive" : "bg-warning",
-              }}
+              aksen={
+                data.metrik.kapasitas > 0
+                  ? data.metrik.utilisasi > 100
+                    ? "danger"
+                    : "warning"
+                  : "info"
+              }
+              bar={
+                data.metrik.kapasitas > 0
+                  ? {
+                      nilai: data.metrik.utilisasi,
+                      nada: data.metrik.utilisasi > 100 ? "bg-destructive" : "bg-warning",
+                    }
+                  : undefined
+              }
             />
             <Kpi
               label="Kehadiran siswa"
@@ -1572,7 +1574,6 @@ export function DetailSekolahPusat({ schoolId }: { schoolId: string }) {
             <GrafikJenjang data={data.perJenjang} />
             <GrafikTrenKehadiran tren={data.tren} />
           </div>
-          <GrafikTrenAnggaran tren={data.tren} />
 
           <TabelData
             judul="Aktivitas audit terbaru"

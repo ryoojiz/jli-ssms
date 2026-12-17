@@ -79,7 +79,7 @@
   --card-foreground: oklch(0.21 0.015 255);
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.21 0.015 255);
-  --primary: oklch(0.4 0.14 255);
+  --primary: oklch(0.359 0.13 29);
   --primary-foreground: oklch(0.995 0 0);
   --secondary: oklch(0.955 0.012 255);
   --secondary-foreground: oklch(0.33 0.09 255);
@@ -91,14 +91,13 @@
   --destructive-foreground: oklch(0.995 0 0);
   --border: oklch(0.9 0.012 255);
   --input: oklch(0.9 0.012 255);
-  --ring: oklch(0.4 0.14 255);
+  --ring: oklch(0.359 0.13 29);
   --success: oklch(0.55 0.13 155);
   --success-foreground: oklch(0.995 0 0);
   --warning: oklch(0.72 0.15 75);
   --warning-foreground: oklch(0.24 0.05 75);
   --info: oklch(0.52 0.12 245);
   --info-foreground: oklch(0.995 0 0);
-  /* Sorotan pilihan dropdown: hijau tua, teks putih — bukan merah */
   --select-highlight: oklch(0.4 0.09 152);
   --select-highlight-foreground: oklch(0.99 0 0);
   --chart-1: oklch(0.52 0.19 255);
@@ -106,13 +105,13 @@
   --chart-3: oklch(0.64 0.17 55);
   --chart-4: oklch(0.55 0.18 305);
   --chart-5: oklch(0.56 0.2 25);
-  --sidebar: oklch(0.25 0.08 255);
+  --sidebar: oklch(0.359 0.13 29);
   --sidebar-foreground: oklch(0.96 0.012 255);
-  --sidebar-primary: oklch(0.42 0.12 170);
+  --sidebar-primary: oklch(0.25 0.13 29);
   --sidebar-primary-foreground: oklch(0.995 0 0);
-  --sidebar-accent: oklch(0.34 0.09 255);
+  --sidebar-accent: oklch(0.3 0.13 29);
   --sidebar-accent-foreground: oklch(0.99 0 0);
-  --sidebar-border: oklch(0.38 0.08 255);
+  --sidebar-border: oklch(0.3 0.13 29);
   --sidebar-ring: oklch(0.62 0.16 255);
 }
 
